@@ -523,7 +523,7 @@ func _build_title_overlay(root: Control) -> void:
 	_title_ad_btn.pressed.connect(func() -> void: start_ad_requested.emit())
 	right_col.add_child(_title_ad_btn)
 
-	# Left-Side Hero Garage Button (cleanly framed in thumb zone!)
+	# Left-Side Hero Garage Button (pixel-perfect horizontal alignment with "开局冲刺" at bottom of right_col!)
 	_title_garage_btn = SideIconButton.new()
 	_title_garage_btn.label_text = "车库"
 	_title_garage_btn.cute_font = _cute_font
@@ -532,12 +532,12 @@ func _build_title_overlay(root: Control) -> void:
 	_title_garage_btn.lip_col = Color(0.08, 0.36, 0.68)
 	_title_garage_btn.anchor_left = 0.035
 	_title_garage_btn.anchor_right = 0.035
-	_title_garage_btn.anchor_top = 0.615
-	_title_garage_btn.anchor_bottom = 0.615
+	_title_garage_btn.anchor_top = 0.255
+	_title_garage_btn.anchor_bottom = 0.255
 	_title_garage_btn.offset_left = 0.0
 	_title_garage_btn.offset_right = 80.0
-	_title_garage_btn.offset_top = -46.0
-	_title_garage_btn.offset_bottom = 46.0
+	_title_garage_btn.offset_top = 208.0
+	_title_garage_btn.offset_bottom = 300.0
 	_title_garage_btn.pressed.connect(func() -> void: garage_requested.emit())
 	title_safe.add_child(_title_garage_btn)
 
