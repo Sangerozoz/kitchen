@@ -155,7 +155,7 @@ func _build_ui() -> void:
 	bg_tex.texture = load("res://assets/ui/garage_bg.jpg")
 	bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	bg_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bg_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg_tex)
 
@@ -172,8 +172,8 @@ func _build_ui() -> void:
 
 	_safe_box = MarginContainer.new()
 	_safe_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_safe_box.add_theme_constant_override("margin_left", int(_safe_left) + 14)
-	_safe_box.add_theme_constant_override("margin_right", int(_safe_right) + 14)
+	_safe_box.add_theme_constant_override("margin_left", int(_safe_left) + 12)
+	_safe_box.add_theme_constant_override("margin_right", int(_safe_right) + 12)
 	_safe_box.add_theme_constant_override("margin_top", int(_safe_top) + 6)
 	_safe_box.add_theme_constant_override("margin_bottom", 8)
 	root_v.add_child(_safe_box)
@@ -184,11 +184,11 @@ func _build_ui() -> void:
 
 	# 1. TOP BAR: Left = Back Button | Right = [Coin Wallet] + [Video Icon + 领金币]
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 8)
+	top_bar.add_theme_constant_override("separation", 10)
 	main_v.add_child(top_bar)
 
 	var back_btn := BackCircleButton.new()
-	back_btn.custom_minimum_size = Vector2(46, 46)
+	back_btn.custom_minimum_size = Vector2(60, 60)
 	back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	back_btn.pressed.connect(func() -> void:
 		visible = false
@@ -201,33 +201,35 @@ func _build_ui() -> void:
 	top_bar.add_child(top_sp)
 
 	var coin_pill := PanelContainer.new()
+	coin_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var csb := StyleBoxFlat.new()
 	csb.bg_color = Color(1.0, 0.94, 0.60, 0.96)
 	csb.border_color = Color(0.42, 0.22, 0.04)
 	csb.set_border_width_all(3)
-	csb.set_corner_radius_all(20)
-	csb.content_margin_left = 8
-	csb.content_margin_right = 12
-	csb.content_margin_top = 4
-	csb.content_margin_bottom = 4
+	csb.set_corner_radius_all(26)
+	csb.content_margin_left = 10
+	csb.content_margin_right = 16
+	csb.content_margin_top = 7
+	csb.content_margin_bottom = 7
 	coin_pill.add_theme_stylebox_override("panel", csb)
 	var coin_h := HBoxContainer.new()
-	coin_h.add_theme_constant_override("separation", 5)
+	coin_h.add_theme_constant_override("separation", 7)
 	coin_pill.add_child(coin_h)
 	if _tex_coin != null:
 		var c_ic := TextureRect.new()
 		c_ic.texture = _tex_coin
 		c_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		c_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		c_ic.custom_minimum_size = Vector2(24, 24)
+		c_ic.custom_minimum_size = Vector2(36, 36)
 		coin_h.add_child(c_ic)
-	_coins_lbl = _make_lbl("0", 18, Color(0.30, 0.14, 0.02), false)
+	_coins_lbl = _make_lbl("0", 25, Color(0.30, 0.14, 0.02), false)
 	coin_h.add_child(_coins_lbl)
 	top_bar.add_child(coin_pill)
 
 	_ad_coins_btn = VideoCoinsButton.new()
 	_ad_coins_btn.cute_font = cute_font
-	_ad_coins_btn.custom_minimum_size = Vector2(138, 42)
+	_ad_coins_btn.custom_minimum_size = Vector2(204, 56)
+	_ad_coins_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_ad_coins_btn.pressed.connect(func() -> void: free_coins_ad_clicked.emit())
 	top_bar.add_child(_ad_coins_btn)
 
@@ -248,10 +250,10 @@ func _build_ui() -> void:
 	title_v.add_theme_constant_override("separation", 2)
 	name_wrap.add_child(title_v)
 
-	_title_pill_lbl = _make_lbl("经典小红车", 29, Color(1.0, 0.99, 0.94), false)
+	_title_pill_lbl = _make_lbl("经典小红车", 34, Color(1.0, 0.99, 0.94), false)
 	_title_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_pill_lbl.add_theme_color_override("font_outline_color", Color(0.16, 0.34, 0.08))
-	_title_pill_lbl.add_theme_constant_override("outline_size", 8)
+	_title_pill_lbl.add_theme_constant_override("outline_size", 9)
 	_title_pill_lbl.add_theme_color_override("font_shadow_color", Color(0.06, 0.18, 0.04, 0.40))
 	_title_pill_lbl.add_theme_constant_override("shadow_offset_x", 0)
 	_title_pill_lbl.add_theme_constant_override("shadow_offset_y", 3)
@@ -259,20 +261,20 @@ func _build_ui() -> void:
 
 	var sub_h := HBoxContainer.new()
 	sub_h.alignment = BoxContainer.ALIGNMENT_CENTER
-	sub_h.add_theme_constant_override("separation", 10)
+	sub_h.add_theme_constant_override("separation", 12)
 	title_v.add_child(sub_h)
 
-	_rarity_lbl = _make_lbl("普通", 17, Color(0.90, 0.94, 0.96), false)
+	_rarity_lbl = _make_lbl("普通", 21, Color(0.90, 0.94, 0.96), false)
 	_rarity_lbl.add_theme_color_override("font_outline_color", Color(0.24, 0.30, 0.36))
-	_rarity_lbl.add_theme_constant_override("outline_size", 6)
+	_rarity_lbl.add_theme_constant_override("outline_size", 7)
 	_rarity_lbl.add_theme_color_override("font_shadow_color", Color(0.08, 0.12, 0.16, 0.36))
 	_rarity_lbl.add_theme_constant_override("shadow_offset_x", 0)
 	_rarity_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	sub_h.add_child(_rarity_lbl)
 
-	_title_lv_lbl = _make_lbl("Lv.1", 17, Color(1.0, 0.88, 0.24), false)
+	_title_lv_lbl = _make_lbl("Lv.1", 21, Color(1.0, 0.88, 0.24), false)
 	_title_lv_lbl.add_theme_color_override("font_outline_color", Color(0.36, 0.18, 0.02))
-	_title_lv_lbl.add_theme_constant_override("outline_size", 6)
+	_title_lv_lbl.add_theme_constant_override("outline_size", 7)
 	_title_lv_lbl.add_theme_color_override("font_shadow_color", Color(0.14, 0.08, 0.02, 0.38))
 	_title_lv_lbl.add_theme_constant_override("shadow_offset_x", 0)
 	_title_lv_lbl.add_theme_constant_override("shadow_offset_y", 2)
@@ -285,8 +287,8 @@ func _build_ui() -> void:
 	hero_hbox.add_theme_constant_override("separation", 4)
 	_garage_page.add_child(hero_hbox)
 
-	var prev_btn := _make_3d_btn("<", Color(1.0, 0.97, 0.86, 0.92), Color(0.32, 0.54, 0.16), Color(0.22, 0.44, 0.10), 22)
-	prev_btn.custom_minimum_size = Vector2(42, 46)
+	var prev_btn := _make_3d_btn("<", Color(1.0, 0.97, 0.86, 0.92), Color(0.32, 0.54, 0.16), Color(0.22, 0.44, 0.10), 28)
+	prev_btn.custom_minimum_size = Vector2(54, 58)
 	prev_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	prev_btn.pressed.connect(func() -> void: _cycle_selection(-1))
 	hero_hbox.add_child(prev_btn)
@@ -294,77 +296,77 @@ func _build_ui() -> void:
 	_hero_stage = HeroShowcaseWidget.new()
 	_hero_stage.cute_font = cute_font
 	_hero_stage.tex_power = _tex_mini_icons.get("power", null)
-	_hero_stage.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_hero_stage.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_hero_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hero_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hero_stage.custom_minimum_size = Vector2(0, 195)
+	_hero_stage.custom_minimum_size = Vector2(0, 185)
 	_hero_stage.swiped.connect(_cycle_selection)
 	hero_hbox.add_child(_hero_stage)
 
-	var next_btn := _make_3d_btn(">", Color(1.0, 0.97, 0.86, 0.92), Color(0.32, 0.54, 0.16), Color(0.22, 0.44, 0.10), 22)
-	next_btn.custom_minimum_size = Vector2(42, 46)
+	var next_btn := _make_3d_btn(">", Color(1.0, 0.97, 0.86, 0.92), Color(0.32, 0.54, 0.16), Color(0.22, 0.44, 0.10), 28)
+	next_btn.custom_minimum_size = Vector2(54, 58)
 	next_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	next_btn.pressed.connect(func() -> void: _cycle_selection(1))
 	hero_hbox.add_child(next_btn)
 
 	# 4. Fixed-Height Below-Car Skill Slot
 	var under_car_slot := CenterContainer.new()
-	under_car_slot.custom_minimum_size = Vector2(0, 72)
+	under_car_slot.custom_minimum_size = Vector2(0, 86)
 	_garage_page.add_child(under_car_slot)
 
 	_skill_panel = PanelContainer.new()
 	var sk_sb := StyleBoxFlat.new()
-	sk_sb.bg_color = Color(0.10, 0.28, 0.08, 0.84)
+	sk_sb.bg_color = Color(0.10, 0.28, 0.08, 0.86)
 	sk_sb.border_color = Color(1.0, 0.88, 0.42, 0.92)
-	sk_sb.set_border_width_all(2)
-	sk_sb.set_corner_radius_all(22)
+	sk_sb.set_border_width_all(3)
+	sk_sb.set_corner_radius_all(24)
 	sk_sb.shadow_color = Color(0.02, 0.10, 0.02, 0.30)
 	sk_sb.shadow_size = 6
-	sk_sb.content_margin_left = 12
-	sk_sb.content_margin_right = 16
-	sk_sb.content_margin_top = 4
-	sk_sb.content_margin_bottom = 4
+	sk_sb.content_margin_left = 14
+	sk_sb.content_margin_right = 18
+	sk_sb.content_margin_top = 6
+	sk_sb.content_margin_bottom = 6
 	_skill_panel.add_theme_stylebox_override("panel", sk_sb)
 	under_car_slot.add_child(_skill_panel)
 
 	var skill_row := HBoxContainer.new()
 	skill_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	skill_row.add_theme_constant_override("separation", 10)
+	skill_row.add_theme_constant_override("separation", 12)
 	_skill_panel.add_child(skill_row)
 
 	_skill_badge = SkillCircleBadge.new()
 	_skill_badge.cute_font = cute_font
-	_skill_badge.custom_minimum_size = Vector2(68, 62)
+	_skill_badge.custom_minimum_size = Vector2(84, 78)
 	skill_row.add_child(_skill_badge)
 
-	_skill_desc_lbl = _make_lbl("", 14, Color(1.0, 0.98, 0.88), true)
-	_skill_desc_lbl.custom_minimum_size = Vector2(215, 0)
+	_skill_desc_lbl = _make_lbl("", 18, Color(1.0, 0.98, 0.88), true)
+	_skill_desc_lbl.custom_minimum_size = Vector2(280, 0)
 	skill_row.add_child(_skill_desc_lbl)
 
-	# 5. CARD-FREE FLOATING 3-STAT ICONS + ACTION BUTTONS
+	# 5. CARD-FREE FLOATING 3-STAT ICONS + LARGE ACTION BUTTONS
 	var bottom_area := MarginContainer.new()
-	bottom_area.custom_minimum_size = Vector2(0, 168)
-	bottom_area.add_theme_constant_override("margin_left", 6)
-	bottom_area.add_theme_constant_override("margin_right", 6)
+	bottom_area.custom_minimum_size = Vector2(0, 198)
+	bottom_area.add_theme_constant_override("margin_left", 4)
+	bottom_area.add_theme_constant_override("margin_right", 4)
 	bottom_area.add_theme_constant_override("margin_top", 2)
-	bottom_area.add_theme_constant_override("margin_bottom", 2)
+	bottom_area.add_theme_constant_override("margin_bottom", 4)
 	_garage_page.add_child(bottom_area)
 
 	var card_v := VBoxContainer.new()
-	card_v.add_theme_constant_override("separation", 8)
+	card_v.add_theme_constant_override("separation", 10)
 	bottom_area.add_child(card_v)
 
 	_stat_strip = CompactStatStrip.new()
 	_stat_strip.cute_font = cute_font
-	_stat_strip.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_stat_strip.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_stat_strip.tex_blade = _tex_mini_icons.get("blade", null)
 	_stat_strip.tex_speed = _tex_mini_icons.get("speed", null)
 	_stat_strip.tex_coin = _tex_coin
-	_stat_strip.custom_minimum_size = Vector2(0, 102)
+	_stat_strip.custom_minimum_size = Vector2(0, 118)
 	card_v.add_child(_stat_strip)
 
 	_action_row = HBoxContainer.new()
-	_action_row.add_theme_constant_override("separation", 12)
+	_action_row.add_theme_constant_override("separation", 14)
 	card_v.add_child(_action_row)
 
 	# ==========================================================================
@@ -378,27 +380,27 @@ func _build_ui() -> void:
 
 	_wardrobe_preview = WardrobePreviewStage.new()
 	_wardrobe_preview.cute_font = cute_font
-	_wardrobe_preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_wardrobe_preview.custom_minimum_size = Vector2(0, 206)
+	_wardrobe_preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_wardrobe_preview.custom_minimum_size = Vector2(0, 210)
 	_wardrobe_page.add_child(_wardrobe_preview)
 
 	# Category Sub-Tabs (拖尾特效 | 刀刃光效)
 	var sub_tabs := HBoxContainer.new()
-	sub_tabs.add_theme_constant_override("separation", 12)
+	sub_tabs.add_theme_constant_override("separation", 14)
 	_wardrobe_page.add_child(sub_tabs)
 
-	_skin_tab_trail_btn = _make_3d_btn("拖尾特效", Color(0.58, 0.34, 0.96), Color(0.32, 0.14, 0.64), Color.WHITE, 17)
+	_skin_tab_trail_btn = _make_3d_btn("拖尾特效", Color(0.58, 0.34, 0.96), Color(0.32, 0.14, 0.64), Color.WHITE, 23)
 	_skin_tab_trail_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_skin_tab_trail_btn.custom_minimum_size = Vector2(0, 42)
+	_skin_tab_trail_btn.custom_minimum_size = Vector2(0, 58)
 	_skin_tab_trail_btn.pressed.connect(func() -> void:
 		_skin_tab = "trail"
 		_refresh_skins_list()
 	)
 	sub_tabs.add_child(_skin_tab_trail_btn)
 
-	_skin_tab_blade_btn = _make_3d_btn("刀刃光效", Color(0.92, 0.88, 0.78), Color(0.62, 0.56, 0.46), Color(0.34, 0.22, 0.10), 17)
+	_skin_tab_blade_btn = _make_3d_btn("刀刃光效", Color(0.92, 0.88, 0.78), Color(0.62, 0.56, 0.46), Color(0.34, 0.22, 0.10), 23)
 	_skin_tab_blade_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_skin_tab_blade_btn.custom_minimum_size = Vector2(0, 42)
+	_skin_tab_blade_btn.custom_minimum_size = Vector2(0, 58)
 	_skin_tab_blade_btn.pressed.connect(func() -> void:
 		_skin_tab = "blade"
 		_refresh_skins_list()
@@ -467,13 +469,13 @@ func _build_ui() -> void:
 	_tab_garage_btn.icon_tex = _tex_mowers.get("classic", null)
 	_tab_garage_btn.accent_col = Color(0.46, 0.96, 0.36)
 	_tab_garage_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tab_garage_btn.custom_minimum_size = Vector2(0, 68)
+	_tab_garage_btn.custom_minimum_size = Vector2(0, 92)
 	_tab_garage_btn.pressed.connect(func() -> void: _switch_main_tab("garage"))
 	dock_h.add_child(_tab_garage_btn)
 
 	var sep_v := ColorRect.new()
-	sep_v.color = Color(0.78, 0.94, 0.68, 0.18)
-	sep_v.custom_minimum_size = Vector2(1.5, 40)
+	sep_v.color = Color(0.78, 0.94, 0.68, 0.22)
+	sep_v.custom_minimum_size = Vector2(2.0, 56)
 	sep_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sep_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dock_h.add_child(sep_v)
@@ -484,7 +486,7 @@ func _build_ui() -> void:
 	_tab_wardrobe_btn.icon_tex = _tex_blade_icons.get("celestial", _tex_trail_icons.get("sakura", null))
 	_tab_wardrobe_btn.accent_col = Color(0.84, 0.56, 1.0)
 	_tab_wardrobe_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tab_wardrobe_btn.custom_minimum_size = Vector2(0, 68)
+	_tab_wardrobe_btn.custom_minimum_size = Vector2(0, 92)
 	_tab_wardrobe_btn.pressed.connect(func() -> void: _switch_main_tab("wardrobe"))
 	dock_h.add_child(_tab_wardrobe_btn)
 
@@ -545,7 +547,7 @@ func _refresh_skins_list() -> void:
 		var ic_btn := Button.new()
 		ic_btn.focus_mode = Control.FOCUS_NONE
 		ic_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		ic_btn.custom_minimum_size = Vector2(72, 72)
+		ic_btn.custom_minimum_size = Vector2(86, 86)
 		ic_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var empty_sb := StyleBoxEmpty.new()
 		ic_btn.add_theme_stylebox_override("normal", empty_sb)
@@ -565,18 +567,18 @@ func _refresh_skins_list() -> void:
 			tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			ic_btn.add_child(tr)
 		vb.add_child(ic_btn)
 
-		var nm_lbl := _make_lbl(String(d["name"]), 14, Color(0.24, 0.12, 0.02), false)
+		var nm_lbl := _make_lbl(String(d["name"]), 18, Color(0.24, 0.12, 0.02), false)
 		nm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(nm_lbl)
 
 		var act_btn: Button
 		if unlocked:
-			act_btn = _make_3d_btn("使用中" if equipped else "装备", Color(0.24, 0.74, 0.32) if equipped else Color(0.20, 0.64, 0.96), Color(0.10, 0.44, 0.16) if equipped else Color(0.08, 0.36, 0.68), Color.WHITE, 13)
+			act_btn = _make_3d_btn("使用中" if equipped else "装备", Color(0.24, 0.74, 0.32) if equipped else Color(0.20, 0.64, 0.96), Color(0.10, 0.44, 0.16) if equipped else Color(0.08, 0.36, 0.68), Color.WHITE, 17)
 			act_btn.disabled = equipped
 			act_btn.pressed.connect(func() -> void:
 				if is_trail: _preview_trail = sid
@@ -585,7 +587,7 @@ func _refresh_skins_list() -> void:
 			)
 		elif u_type == "coins":
 			var aff := _progress.coins >= cost
-			act_btn = _make_3d_btn("%d金" % cost, Color(1.0, 0.74, 0.12) if aff else Color(0.84, 0.80, 0.72), Color(0.76, 0.40, 0.02) if aff else Color(0.62, 0.56, 0.48), Color(0.28, 0.13, 0.02) if aff else Color(0.46, 0.40, 0.34), 13)
+			act_btn = _make_3d_btn("%d金" % cost, Color(1.0, 0.74, 0.12) if aff else Color(0.84, 0.80, 0.72), Color(0.76, 0.40, 0.02) if aff else Color(0.62, 0.56, 0.48), Color(0.28, 0.13, 0.02) if aff else Color(0.46, 0.40, 0.34), 17)
 			act_btn.disabled = not aff
 			act_btn.pressed.connect(func() -> void:
 				if is_trail: _preview_trail = sid
@@ -594,7 +596,7 @@ func _refresh_skins_list() -> void:
 			)
 		else:
 			var cur_ads := _progress.get_skin_ad_progress(_skin_tab, sid)
-			act_btn = _make_3d_btn("加载中" if _ad_loading else ("视频 %d/%d" % [cur_ads, cost]), Color(0.18, 0.76, 0.34), Color(0.08, 0.46, 0.16), Color.WHITE, 12)
+			act_btn = _make_3d_btn("加载中" if _ad_loading else ("视频 %d/%d" % [cur_ads, cost]), Color(0.18, 0.76, 0.34), Color(0.08, 0.46, 0.16), Color.WHITE, 16)
 			act_btn.disabled = _ad_loading
 			act_btn.pressed.connect(func() -> void:
 				if is_trail: _preview_trail = sid
@@ -602,7 +604,7 @@ func _refresh_skins_list() -> void:
 				skin_ad_clicked.emit(_skin_tab, sid)
 			)
 		act_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		act_btn.custom_minimum_size = Vector2(0, 32)
+		act_btn.custom_minimum_size = Vector2(0, 46)
 		vb.add_child(act_btn)
 
 func refresh() -> void:
@@ -673,26 +675,26 @@ func refresh() -> void:
 	_stat_strip.cute_font = cute_font
 	_stat_strip.set_values(lv, cut_s, spd_s, coin_s, cut_delta, spd_delta, coin_delta)
 
-	# Bottom Action Buttons (Use/Equip + Upgrade OR Score-Gate/Buy + Trial)
+	# Bottom Action Buttons (Large & Crisp for Mobile: Use/Equip + Upgrade OR Score-Gate/Buy + Trial)
 	if not unlocked:
 		var stage_met := _progress.is_mower_stage_met(m_id)
 		var req_score := _progress.get_mower_unlock_score(m_id)
 		var afford := stage_met and _progress.coins >= price
 		var buy_txt := ("购买 %d金" % price) if stage_met else ("单局%d分解锁" % req_score)
-		var buy_sz := 19 if stage_met else 15
+		var buy_sz := 24 if stage_met else 20
 		var buy_bg := Color(1.0, 0.74, 0.12) if afford else Color(0.84, 0.80, 0.72)
 		var buy_bd := Color(0.76, 0.40, 0.02) if afford else Color(0.62, 0.56, 0.48)
 		var buy_fc := Color(0.28, 0.13, 0.02) if afford else Color(0.46, 0.40, 0.34)
 		var buy_btn := _make_3d_btn(buy_txt, buy_bg, buy_bd, buy_fc, buy_sz)
 		buy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		buy_btn.custom_minimum_size = Vector2(0, 52)
+		buy_btn.custom_minimum_size = Vector2(0, 68)
 		buy_btn.disabled = not afford
 		buy_btn.pressed.connect(func() -> void: mower_buy_clicked.emit(m_id))
 		_action_row.add_child(buy_btn)
 
-		var trial_btn := _make_3d_btn("加载中..." if _ad_loading else "看视频试驾", Color(0.18, 0.76, 0.34), Color(0.08, 0.46, 0.16), Color.WHITE, 18)
+		var trial_btn := _make_3d_btn("加载中..." if _ad_loading else "看视频试驾", Color(0.18, 0.76, 0.34), Color(0.08, 0.46, 0.16), Color.WHITE, 23)
 		trial_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		trial_btn.custom_minimum_size = Vector2(0, 52)
+		trial_btn.custom_minimum_size = Vector2(0, 68)
 		trial_btn.disabled = _ad_loading
 		trial_btn.pressed.connect(func() -> void: mower_trial_ad_clicked.emit(m_id))
 		_action_row.add_child(trial_btn)
@@ -700,9 +702,9 @@ func refresh() -> void:
 		var use_txt := "使用中" if equipped else "使用"
 		var use_bg := Color(0.24, 0.72, 0.28) if equipped else Color(0.20, 0.64, 0.96)
 		var use_bd := Color(0.10, 0.44, 0.14) if equipped else Color(0.08, 0.36, 0.68)
-		var use_btn := _make_3d_btn(use_txt, use_bg, use_bd, Color.WHITE, 20)
+		var use_btn := _make_3d_btn(use_txt, use_bg, use_bd, Color.WHITE, 25)
 		use_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		use_btn.custom_minimum_size = Vector2(0, 52)
+		use_btn.custom_minimum_size = Vector2(0, 68)
 		use_btn.disabled = equipped
 		use_btn.pressed.connect(func() -> void: mower_equip_clicked.emit(m_id))
 		_action_row.add_child(use_btn)
@@ -712,9 +714,9 @@ func refresh() -> void:
 		var up_bg := Color(0.24, 0.74, 0.32) if is_max else (Color(1.0, 0.74, 0.12) if up_afford else Color(0.84, 0.80, 0.72))
 		var up_bd := Color(0.10, 0.44, 0.16) if is_max else (Color(0.76, 0.40, 0.02) if up_afford else Color(0.62, 0.56, 0.48))
 		var up_fc := Color.WHITE if is_max else (Color(0.28, 0.13, 0.02) if up_afford else Color(0.46, 0.40, 0.34))
-		var up_btn := _make_3d_btn(up_txt, up_bg, up_bd, up_fc, 19)
+		var up_btn := _make_3d_btn(up_txt, up_bg, up_bd, up_fc, 24)
 		up_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		up_btn.custom_minimum_size = Vector2(0, 52)
+		up_btn.custom_minimum_size = Vector2(0, 68)
 		up_btn.disabled = is_max or not up_afford
 		up_btn.pressed.connect(func() -> void: mower_upgrade_clicked.emit(m_id))
 		_action_row.add_child(up_btn)
@@ -802,34 +804,35 @@ class BackCircleButton extends Button:
 		var y_off := _press_anim * 2.5
 		var c := Vector2(size.x * 0.5, size.y * 0.5 - 1.5 + y_off)
 
-		# Soft ground shadow + chunky 3D bottom rim
-		draw_circle(Vector2(size.x * 0.5, size.y * 0.5 + 3.0), r + 1.5, Color(0.04, 0.16, 0.32, 0.28))
-		draw_circle(c + Vector2(0.0, 3.0 - y_off * 0.6), r + 1.5, Color(0.07, 0.34, 0.66))
+		# Soft ground shadow + chunky 3D bottom rim (smooth antialiased circles)
+		draw_circle(Vector2(size.x * 0.5, size.y * 0.5 + 3.5), r + 1.5, Color(0.04, 0.16, 0.32, 0.28), true, -1.0, true)
+		draw_circle(c + Vector2(0.0, 3.5 - y_off * 0.6), r + 1.5, Color(0.07, 0.34, 0.66), true, -1.0, true)
 		# Outer dark-blue outline + vibrant sky-blue circular face
-		draw_circle(c, r + 1.5, Color(0.07, 0.34, 0.66))
-		draw_circle(c, r - 1.5, Color(0.18, 0.64, 0.98))
+		draw_circle(c, r + 1.5, Color(0.07, 0.34, 0.66), true, -1.0, true)
+		draw_circle(c, r - 2.0, Color(0.18, 0.64, 0.98), true, -1.0, true)
 		# Glossy top highlight dome
 		draw_set_transform(c + Vector2(0.0, -r * 0.36), 0.0, Vector2(1.0, 0.52))
-		draw_circle(Vector2.ZERO, r * 0.66, Color(0.68, 0.92, 1.0, 0.34))
+		draw_circle(Vector2.ZERO, r * 0.66, Color(0.68, 0.92, 1.0, 0.34), true, -1.0, true)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-		# Crisp geometric white left-arrow (chevron + shaft) with dark subtle shadow
-		var a_tip := c + Vector2(-8.0, 0.0)
-		var a_top := c + Vector2(-0.5, -7.2)
-		var a_bot := c + Vector2(-0.5, 7.2)
-		var a_end := c + Vector2(8.2, 0.0)
-		var sh := Vector2(0.0, 1.6)
+		# Crisp geometric white left-arrow (chevron + shaft) scaled to button size
+		var sc := side / 48.0
+		var a_tip := c + Vector2(-8.0, 0.0) * sc
+		var a_top := c + Vector2(-0.5, -7.2) * sc
+		var a_bot := c + Vector2(-0.5, 7.2) * sc
+		var a_end := c + Vector2(8.2, 0.0) * sc
+		var sh := Vector2(0.0, 1.8)
 		var sh_col := Color(0.05, 0.26, 0.54, 0.55)
-		draw_line(a_top + sh, a_tip + sh, sh_col, 4.2, true)
-		draw_line(a_bot + sh, a_tip + sh, sh_col, 4.2, true)
-		draw_line(a_tip + sh, a_end + sh, sh_col, 4.2, true)
-		draw_line(a_top, a_tip, Color.WHITE, 4.0, true)
-		draw_line(a_bot, a_tip, Color.WHITE, 4.0, true)
-		draw_line(a_tip, a_end, Color.WHITE, 4.0, true)
-		draw_circle(a_tip, 2.0, Color.WHITE)
-		draw_circle(a_top, 2.0, Color.WHITE)
-		draw_circle(a_bot, 2.0, Color.WHITE)
-		draw_circle(a_end, 2.0, Color.WHITE)
+		draw_line(a_top + sh, a_tip + sh, sh_col, 4.4 * sc, true)
+		draw_line(a_bot + sh, a_tip + sh, sh_col, 4.4 * sc, true)
+		draw_line(a_tip + sh, a_end + sh, sh_col, 4.4 * sc, true)
+		draw_line(a_top, a_tip, Color.WHITE, 4.2 * sc, true)
+		draw_line(a_bot, a_tip, Color.WHITE, 4.2 * sc, true)
+		draw_line(a_tip, a_end, Color.WHITE, 4.2 * sc, true)
+		draw_circle(a_tip, 2.1 * sc, Color.WHITE, true, -1.0, true)
+		draw_circle(a_top, 2.1 * sc, Color.WHITE, true, -1.0, true)
+		draw_circle(a_bot, 2.1 * sc, Color.WHITE, true, -1.0, true)
+		draw_circle(a_end, 2.1 * sc, Color.WHITE, true, -1.0, true)
 
 
 # ==============================================================================
@@ -887,23 +890,24 @@ class VideoCoinsButton extends Button:
 		draw_style_box(sb, Rect2(0.0, y0, w, bh))
 
 		# Rounded Video Player Icon on the left!
-		var vx := 10.0
-		var vy := y0 + bh * 0.5 - 10.0
+		var vx := 12.0
+		var vy := y0 + bh * 0.5 - 12.0
 		var vsb := StyleBoxFlat.new()
 		vsb.bg_color = Color(1.0, 0.96, 0.80)
-		vsb.set_corner_radius_all(6)
-		draw_style_box(vsb, Rect2(vx, vy, 24.0, 20.0))
-		var pc := Vector2(vx + 12.5, vy + 10.0)
+		vsb.set_corner_radius_all(8)
+		draw_style_box(vsb, Rect2(vx, vy, 30.0, 24.0))
+		var pc := Vector2(vx + 15.5, vy + 12.0)
 		var tri := PackedVector2Array([
-			pc + Vector2(-4.0, -5.2),
-			pc + Vector2(-4.0, 5.2),
-			pc + Vector2(5.2, 0.0),
+			pc + Vector2(-5.0, -6.5),
+			pc + Vector2(-5.0, 6.5),
+			pc + Vector2(6.5, 0.0),
 		])
 		draw_colored_polygon(tri, Color(0.12, 0.58, 0.22))
 
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
 		var txt := "加载中..." if _loading else ("领%d金币" % reward_amount)
-		draw_string(font, Vector2(36.0, y0 + bh * 0.5 + 6.0), txt, HORIZONTAL_ALIGNMENT_CENTER, w - 42.0, 14, Color.WHITE)
+		draw_string_outline(font, Vector2(44.0, y0 + bh * 0.5 + 8.0), txt, HORIZONTAL_ALIGNMENT_CENTER, w - 52.0, 21, 3, Color(0.04, 0.30, 0.10, 0.80))
+		draw_string(font, Vector2(44.0, y0 + bh * 0.5 + 8.0), txt, HORIZONTAL_ALIGNMENT_CENTER, w - 52.0, 21, Color.WHITE)
 
 
 # ==============================================================================
@@ -941,8 +945,8 @@ class CompactStatStrip extends Control:
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
 
 		var seg := w / 3.0
-		var ic_y := 34.0
-		var ic_sz := 58.0
+		var ic_y := 36.0
+		var ic_sz := 64.0
 
 		var cols: Array[Dictionary] = [
 			{"tex": tex_blade, "val": _cut, "delta": _cut_d},
@@ -954,7 +958,7 @@ class CompactStatStrip extends Control:
 			var ic_c := Vector2(col_x + seg * 0.5, ic_y)
 			# Subtle floating drop shadow right below each icon on the grass!
 			draw_set_transform(Vector2(ic_c.x, ic_c.y + ic_sz * 0.44), 0.0, Vector2(1.0, 0.30))
-			draw_circle(Vector2.ZERO, ic_sz * 0.38, Color(0.03, 0.12, 0.02, 0.34))
+			draw_circle(Vector2.ZERO, ic_sz * 0.38, Color(0.03, 0.12, 0.02, 0.34), true, -1.0, true)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 			var tex: Texture2D = cols[i]["tex"]
@@ -965,13 +969,13 @@ class CompactStatStrip extends Control:
 			var del_s: String = cols[i]["delta"]
 			var outline_col := Color(0.08, 0.22, 0.04, 0.95)
 			if del_s != "":
-				draw_string_outline(font, Vector2(col_x, 86.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 21, 5, outline_col)
-				draw_string(font, Vector2(col_x, 86.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 21, Color(1.0, 0.99, 0.94))
-				draw_string_outline(font, Vector2(col_x, 104.0), del_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 14, 4, outline_col)
-				draw_string(font, Vector2(col_x, 104.0), del_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 14, Color(0.66, 1.0, 0.40))
+				draw_string_outline(font, Vector2(col_x, 93.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 26, 6, outline_col)
+				draw_string(font, Vector2(col_x, 93.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 26, Color(1.0, 0.99, 0.94))
+				draw_string_outline(font, Vector2(col_x, 114.0), del_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 18, 5, outline_col)
+				draw_string(font, Vector2(col_x, 114.0), del_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 18, Color(0.66, 1.0, 0.40))
 			else:
-				draw_string_outline(font, Vector2(col_x, 91.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 22, 5, outline_col)
-				draw_string(font, Vector2(col_x, 91.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 22, Color(1.0, 0.99, 0.94))
+				draw_string_outline(font, Vector2(col_x, 99.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 26, 6, outline_col)
+				draw_string(font, Vector2(col_x, 99.0), val_s, HORIZONTAL_ALIGNMENT_CENTER, seg, 26, Color(1.0, 0.99, 0.94))
 
 
 # ==============================================================================
@@ -995,25 +999,25 @@ class SkillCircleBadge extends Control:
 		if w < 40.0 or h < 40.0:
 			return
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
-		var r := 25.0
+		var r := 30.0
 		var c := Vector2(w * 0.5, r + 4.0)
 
-		draw_circle(c + Vector2(0, 2), r + 3.0, Color(0.08, 0.24, 0.05, 0.22))
-		draw_circle(c, r + 2.5, Color(1.0, 0.84, 0.26))
-		draw_circle(c, r, Color(0.24, 0.56, 0.18))
+		draw_circle(c + Vector2(0, 2.5), r + 3.0, Color(0.08, 0.24, 0.05, 0.24), true, -1.0, true)
+		draw_circle(c, r + 2.8, Color(1.0, 0.84, 0.26), true, -1.0, true)
+		draw_circle(c, r, Color(0.24, 0.56, 0.18), true, -1.0, true)
 		if _tex != null:
 			var sz := r * 1.92
 			draw_texture_rect(_tex, Rect2(c.x - sz * 0.5, c.y - sz * 0.5, sz, sz), false)
 
-		# Crisp skill name tag tucked across bottom rim (matching reference image!)
+		# Crisp skill name tag tucked across bottom rim
 		var tw := w
-		var th := 19.0
+		var th := 22.0
 		var tr := Rect2(0.0, h - th, tw, th)
 		var tsb := StyleBoxFlat.new()
-		tsb.bg_color = Color(0.28, 0.18, 0.08, 0.92)
-		tsb.set_corner_radius_all(9)
+		tsb.bg_color = Color(0.28, 0.18, 0.08, 0.94)
+		tsb.set_corner_radius_all(11)
 		draw_style_box(tsb, tr)
-		draw_string(font, Vector2(0.0, tr.position.y + 14.0), _name, HORIZONTAL_ALIGNMENT_CENTER, tw, 12, Color(1.0, 0.98, 0.86))
+		draw_string(font, Vector2(0.0, tr.position.y + 16.5), _name, HORIZONTAL_ALIGNMENT_CENTER, tw, 15, Color(1.0, 0.98, 0.86))
 
 
 # ==============================================================================
@@ -1188,32 +1192,32 @@ class HeroShowcaseWidget extends Control:
 
 		# Sleek Power Rating Capsule ([Attack Sword Icon] + Number) right at lower rim of stone circle!
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
-		var power_y := vp_h * 0.612 - global_top
+		var power_y := vp_h * 0.595 - global_top
 		var p_scale := 1.0 + sin(_power_pop * PI) * 0.16
-		var pw := 128.0
-		var ph := 34.0
+		var pw := 156.0
+		var ph := 44.0
 		draw_set_transform(Vector2(w * 0.5, power_y), 0.0, Vector2(p_scale, p_scale))
 
 		var psb := StyleBoxFlat.new()
-		psb.bg_color = Color(0.14, 0.22, 0.12, 0.86)
-		psb.border_color = Color(1.0, 0.86, 0.36, 0.90)
-		psb.set_border_width_all(2)
-		psb.set_corner_radius_all(17)
+		psb.bg_color = Color(0.14, 0.22, 0.12, 0.88)
+		psb.border_color = Color(1.0, 0.86, 0.36, 0.92)
+		psb.set_border_width_all(3)
+		psb.set_corner_radius_all(22)
 		psb.shadow_color = Color(0.02, 0.08, 0.02, 0.32)
 		psb.shadow_size = 5
 		draw_style_box(psb, Rect2(-pw * 0.5, -ph * 0.5, pw, ph))
 
 		# Glossy Hand-Painted Attack Sword Sprite on left side of Power Capsule!
 		if tex_power != null:
-			var psz := 26.0
-			draw_texture_rect(tex_power, Rect2(-pw * 0.5 + 11.0, -psz * 0.5, psz, psz), false)
+			var psz := 32.0
+			draw_texture_rect(tex_power, Rect2(-pw * 0.5 + 12.0, -psz * 0.5, psz, psz), false)
 		else:
-			var sc := Vector2(-pw * 0.5 + 24.0, 0.0)
-			draw_circle(sc, 8.0, Color(1.0, 0.86, 0.28))
+			var sc := Vector2(-pw * 0.5 + 26.0, 0.0)
+			draw_circle(sc, 9.0, Color(1.0, 0.86, 0.28), true, -1.0, true)
 
 		# Bold Power Rating Numerals
 		var p_txt := "%d" % _power
-		draw_string(font, Vector2(-pw * 0.5 + 38.0, 7.5), p_txt, HORIZONTAL_ALIGNMENT_CENTER, pw - 48.0, 21, Color(1.0, 0.98, 0.90))
+		draw_string(font, Vector2(-pw * 0.5 + 44.0, 9.0), p_txt, HORIZONTAL_ALIGNMENT_CENTER, pw - 54.0, 25, Color(1.0, 0.98, 0.90))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -1306,16 +1310,16 @@ class WardrobePreviewStage extends Control:
 		# 5. Clean Preview Status Pill at Bottom of Stage
 		if _status_text != "":
 			var font := cute_font if cute_font != null else ThemeDB.fallback_font
-			var pw := 216.0
-			var ph := 30.0
+			var pw := 268.0
+			var ph := 38.0
 			var pr := Rect2(w * 0.5 - pw * 0.5, h - ph - 2.0, pw, ph)
 			var psb := StyleBoxFlat.new()
-			psb.bg_color = Color(0.14, 0.10, 0.28, 0.84)
+			psb.bg_color = Color(0.14, 0.10, 0.28, 0.86)
 			psb.border_color = Color(0.84, 0.68, 1.0, 0.92)
 			psb.set_border_width_all(2)
-			psb.set_corner_radius_all(15)
+			psb.set_corner_radius_all(19)
 			draw_style_box(psb, pr)
-			draw_string(font, Vector2(pr.position.x, pr.position.y + 21.0), _status_text, HORIZONTAL_ALIGNMENT_CENTER, pw, 15, Color(1.0, 0.98, 0.90))
+			draw_string(font, Vector2(pr.position.x, pr.position.y + 26.0), _status_text, HORIZONTAL_ALIGNMENT_CENTER, pw, 19, Color(1.0, 0.98, 0.90))
 
 
 # ==============================================================================
@@ -1354,7 +1358,7 @@ class BottomNavTabItem extends Button:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		if w < 40.0 or h < 36.0:
+		if w < 40.0 or h < 44.0:
 			return
 		var cx := w * 0.5
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
@@ -1374,24 +1378,24 @@ class BottomNavTabItem extends Button:
 			draw_polygon(wash_pts, wash_cols)
 
 			# Crisp glowing top indicator bar centered at top edge of active tab
-			var ind_w := lerpf(24.0, 68.0, _anim)
+			var ind_w := lerpf(32.0, 88.0, _anim)
 			var isb := StyleBoxFlat.new()
 			isb.bg_color = accent_col
 			isb.set_corner_radius_all(3)
-			draw_style_box(isb, Rect2(cx - ind_w * 0.5, 2.0, ind_w, 4.5))
+			draw_style_box(isb, Rect2(cx - ind_w * 0.5, 2.0, ind_w, 5.5))
 
-		# 2. Glossy Icon on Top (gently lifts & scales when active!)
-		var ic_sz := lerpf(31.0, 38.0, _anim)
-		var ic_y := lerpf(24.0, 22.0, _anim)
+		# 2. Large Crisp Mipmapped Icon on Top (gently lifts & scales when active!)
+		var ic_sz := lerpf(46.0, 54.0, _anim)
+		var ic_y := lerpf(34.0, 31.0, _anim)
 		if _anim > 0.05:
-			draw_circle(Vector2(cx, ic_y), ic_sz * 0.56, Color(accent_col.r, accent_col.g, accent_col.b, 0.22 * _anim))
+			draw_circle(Vector2(cx, ic_y), ic_sz * 0.56, Color(accent_col.r, accent_col.g, accent_col.b, 0.22 * _anim), true, -1.0, true)
 		if icon_tex != null:
-			var ic_mod := Color(1.0, 1.0, 1.0, lerpf(0.62, 1.0, _anim))
+			var ic_mod := Color(1.0, 1.0, 1.0, lerpf(0.68, 1.0, _anim))
 			draw_texture_rect(icon_tex, Rect2(cx - ic_sz * 0.5, ic_y - ic_sz * 0.5, ic_sz, ic_sz), false, ic_mod)
 
-		# 3. Crisp Label Below Icon
-		var txt_col := Color(0.84, 0.90, 0.80, 0.68).lerp(Color(1.0, 0.99, 0.92, 1.0), _anim)
-		var fs := 15 if _selected else 14
+		# 3. Bold Mobile-Legible Label Below Icon
+		var txt_col := Color(0.86, 0.92, 0.82, 0.74).lerp(Color(1.0, 0.99, 0.92, 1.0), _anim)
+		var fs := 22 if _selected else 20
 		if _selected:
-			draw_string_outline(font, Vector2(0.0, h - 9.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 3, Color(0.05, 0.14, 0.04, 0.85))
-		draw_string(font, Vector2(0.0, h - 9.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, txt_col)
+			draw_string_outline(font, Vector2(0.0, h - 10.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, 4, Color(0.05, 0.14, 0.04, 0.88))
+		draw_string(font, Vector2(0.0, h - 10.0), label_text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, txt_col)

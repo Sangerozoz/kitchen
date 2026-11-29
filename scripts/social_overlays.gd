@@ -98,48 +98,48 @@ func _build_signin_ui() -> void:
 	_signin_root.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(382.0, 560.0)
+	card.custom_minimum_size = Vector2(486.0, 0.0)
 	var csb := StyleBoxFlat.new()
 	csb.bg_color = Color(1.0, 0.98, 0.90)
 	csb.border_color = Color(0.28, 0.64, 0.14)
-	csb.set_border_width_all(5)
-	csb.set_corner_radius_all(28)
+	csb.set_border_width_all(6)
+	csb.set_corner_radius_all(30)
 	csb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
 	csb.shadow_size = 18
-	csb.content_margin_left = 16
-	csb.content_margin_right = 16
-	csb.content_margin_top = 14
-	csb.content_margin_bottom = 16
+	csb.content_margin_left = 18
+	csb.content_margin_right = 18
+	csb.content_margin_top = 18
+	csb.content_margin_bottom = 18
 	card.add_theme_stylebox_override("panel", csb)
 	center.add_child(card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 12)
 	card.add_child(vb)
 
 	# Header Row
 	var hdr := HBoxContainer.new()
 	vb.add_child(hdr)
-	var title := _make_lbl("七日好礼签到", 25, Color(0.32, 0.16, 0.02))
+	var title := _make_lbl("七日好礼签到", 32, Color(0.32, 0.16, 0.02))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(title)
-	var close_b := _make_3d_btn("关闭", Color(0.92, 0.40, 0.32), Color(0.60, 0.16, 0.12), Color.WHITE, 15)
-	close_b.custom_minimum_size = Vector2(68, 36)
+	var close_b := _make_3d_btn("关闭", Color(0.92, 0.40, 0.32), Color(0.60, 0.16, 0.12), Color.WHITE, 20)
+	close_b.custom_minimum_size = Vector2(88, 46)
 	close_b.pressed.connect(func() -> void:
 		_signin_root.visible = false
 		closed.emit()
 	)
 	hdr.add_child(close_b)
 
-	var sub := _make_lbl("每日登录即领 · 第5天抽奖 · 第7天送传说光效!", 13, Color(0.54, 0.34, 0.12))
+	var sub := _make_lbl("每日登录即领 · 第5天抽奖 · 第7天送传说光效!", 17, Color(0.54, 0.34, 0.12))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 
 	# Days 1-6 Grid (3 columns x 2 rows)
 	_signin_grid = GridContainer.new()
 	_signin_grid.columns = 3
-	_signin_grid.add_theme_constant_override("h_separation", 8)
-	_signin_grid.add_theme_constant_override("v_separation", 8)
+	_signin_grid.add_theme_constant_override("h_separation", 10)
+	_signin_grid.add_theme_constant_override("v_separation", 10)
 	vb.add_child(_signin_grid)
 
 	# Day 7 Full-Width Grand Prize Showcase Banner
@@ -147,22 +147,22 @@ func _build_signin_ui() -> void:
 	var d7_sb := StyleBoxFlat.new()
 	d7_sb.bg_color = Color(0.99, 0.94, 0.78)
 	d7_sb.border_color = Color(0.96, 0.64, 0.06)
-	d7_sb.set_border_width_all(3)
-	d7_sb.set_corner_radius_all(18)
-	d7_sb.content_margin_left = 12
-	d7_sb.content_margin_right = 12
-	d7_sb.content_margin_top = 8
-	d7_sb.content_margin_bottom = 8
+	d7_sb.set_border_width_all(4)
+	d7_sb.set_corner_radius_all(20)
+	d7_sb.content_margin_left = 14
+	d7_sb.content_margin_right = 14
+	d7_sb.content_margin_top = 10
+	d7_sb.content_margin_bottom = 10
 	_signin_day7_box.add_theme_stylebox_override("panel", d7_sb)
 	vb.add_child(_signin_day7_box)
 
 	var d7_h := HBoxContainer.new()
-	d7_h.add_theme_constant_override("separation", 12)
+	d7_h.add_theme_constant_override("separation", 14)
 	_signin_day7_box.add_child(d7_h)
 
 	var d7_ic := TextureRect.new()
 	d7_ic.texture = _tex_celestial
-	d7_ic.custom_minimum_size = Vector2(60, 60)
+	d7_ic.custom_minimum_size = Vector2(76, 76)
 	d7_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	d7_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	d7_h.add_child(d7_ic)
@@ -170,28 +170,28 @@ func _build_signin_ui() -> void:
 	var d7_v := VBoxContainer.new()
 	d7_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d7_v.alignment = BoxContainer.ALIGNMENT_CENTER
-	d7_v.add_theme_constant_override("separation", 2)
+	d7_v.add_theme_constant_override("separation", 4)
 	d7_h.add_child(d7_v)
 
-	_signin_day7_tag = _make_lbl("第 7 天 · 主大奖", 14, Color(0.76, 0.34, 0.02))
+	_signin_day7_tag = _make_lbl("第 7 天 · 主大奖", 18, Color(0.76, 0.34, 0.02))
 	d7_v.add_child(_signin_day7_tag)
-	_signin_day7_lbl = _make_lbl("限定「星穹圣光」+ 3000 金币", 16, Color(0.30, 0.14, 0.02))
+	_signin_day7_lbl = _make_lbl("限定「星穹圣光」+ 3000 金币", 21, Color(0.30, 0.14, 0.02))
 	d7_v.add_child(_signin_day7_lbl)
 
 	# Action Buttons Row
 	var act_h := HBoxContainer.new()
-	act_h.add_theme_constant_override("separation", 10)
+	act_h.add_theme_constant_override("separation", 12)
 	vb.add_child(act_h)
 
-	_signin_claim_btn = _make_3d_btn("立即签到领取", Color(0.22, 0.78, 0.32), Color(0.08, 0.46, 0.14), Color.WHITE, 18)
+	_signin_claim_btn = _make_3d_btn("立即签到领取", Color(0.22, 0.78, 0.32), Color(0.08, 0.46, 0.14), Color.WHITE, 22)
 	_signin_claim_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_signin_claim_btn.custom_minimum_size = Vector2(0, 48)
+	_signin_claim_btn.custom_minimum_size = Vector2(0, 62)
 	_signin_claim_btn.pressed.connect(func() -> void: signin_claim_clicked.emit())
 	act_h.add_child(_signin_claim_btn)
 
-	_signin_double_btn = _make_3d_btn("看视频·双倍领", Color(1.0, 0.68, 0.10), Color(0.72, 0.36, 0.02), Color(0.28, 0.12, 0.02), 16)
+	_signin_double_btn = _make_3d_btn("看视频·双倍领", Color(1.0, 0.68, 0.10), Color(0.72, 0.36, 0.02), Color(0.28, 0.12, 0.02), 21)
 	_signin_double_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_signin_double_btn.custom_minimum_size = Vector2(0, 48)
+	_signin_double_btn.custom_minimum_size = Vector2(0, 62)
 	_signin_double_btn.pressed.connect(func() -> void: signin_double_ad_clicked.emit())
 	act_h.add_child(_signin_double_btn)
 
@@ -230,7 +230,7 @@ func refresh_signin() -> void:
 		tv.add_theme_constant_override("separation", 4)
 		tile.add_child(tv)
 
-		var day_lbl := _make_lbl("第%d天" % day_num, 13, Color(0.16, 0.52, 0.18) if is_done else (Color(0.86, 0.36, 0.02) if is_today else Color(0.46, 0.32, 0.16)))
+		var day_lbl := _make_lbl("第%d天" % day_num, 17, Color(0.16, 0.52, 0.18) if is_done else (Color(0.86, 0.36, 0.02) if is_today else Color(0.46, 0.32, 0.16)))
 		day_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tv.add_child(day_lbl)
 
@@ -242,7 +242,7 @@ func refresh_signin() -> void:
 			ic_tex = _tex_lucky
 		var ic := TextureRect.new()
 		ic.texture = ic_tex
-		ic.custom_minimum_size = Vector2(46, 46)
+		ic.custom_minimum_size = Vector2(62, 62)
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -250,7 +250,7 @@ func refresh_signin() -> void:
 		tv.add_child(ic)
 
 		var r_txt := "已领取" if is_done else String(def.get("short", ""))
-		var r_lbl := _make_lbl(r_txt, 13, Color(0.18, 0.58, 0.22) if is_done else Color(0.30, 0.16, 0.04))
+		var r_lbl := _make_lbl(r_txt, 17, Color(0.18, 0.58, 0.22) if is_done else Color(0.30, 0.16, 0.04))
 		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tv.add_child(r_lbl)
 
@@ -290,33 +290,33 @@ func _build_leaderboard_ui() -> void:
 	_lb_root.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(382.0, 580.0)
+	card.custom_minimum_size = Vector2(486.0, 690.0)
 	var csb := StyleBoxFlat.new()
 	csb.bg_color = Color(1.0, 0.98, 0.90)
 	csb.border_color = Color(0.94, 0.64, 0.08)
-	csb.set_border_width_all(5)
-	csb.set_corner_radius_all(28)
+	csb.set_border_width_all(6)
+	csb.set_corner_radius_all(30)
 	csb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
 	csb.shadow_size = 18
-	csb.content_margin_left = 16
-	csb.content_margin_right = 16
-	csb.content_margin_top = 14
-	csb.content_margin_bottom = 16
+	csb.content_margin_left = 18
+	csb.content_margin_right = 18
+	csb.content_margin_top = 18
+	csb.content_margin_bottom = 18
 	card.add_theme_stylebox_override("panel", csb)
 	center.add_child(card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 12)
 	card.add_child(vb)
 
 	# Header
 	var hdr := HBoxContainer.new()
 	vb.add_child(hdr)
-	var title := _make_lbl("草坪积分排行榜", 24, Color(0.36, 0.18, 0.02))
+	var title := _make_lbl("草坪积分排行榜", 30, Color(0.36, 0.18, 0.02))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(title)
-	var close_b := _make_3d_btn("关闭", Color(0.92, 0.40, 0.32), Color(0.60, 0.16, 0.12), Color.WHITE, 15)
-	close_b.custom_minimum_size = Vector2(68, 36)
+	var close_b := _make_3d_btn("关闭", Color(0.92, 0.40, 0.32), Color(0.60, 0.16, 0.12), Color.WHITE, 20)
+	close_b.custom_minimum_size = Vector2(88, 46)
 	close_b.pressed.connect(func() -> void:
 		_lb_root.visible = false
 		closed.emit()
@@ -329,27 +329,27 @@ func _build_leaderboard_ui() -> void:
 	msb.bg_color = Color(0.99, 0.92, 0.70)
 	msb.border_color = Color(0.90, 0.56, 0.08)
 	msb.set_border_width_all(3)
-	msb.set_corner_radius_all(18)
-	msb.content_margin_left = 14
-	msb.content_margin_right = 14
-	msb.content_margin_top = 10
-	msb.content_margin_bottom = 10
+	msb.set_corner_radius_all(20)
+	msb.content_margin_left = 16
+	msb.content_margin_right = 16
+	msb.content_margin_top = 12
+	msb.content_margin_bottom = 12
 	my_box.add_theme_stylebox_override("panel", msb)
 	vb.add_child(my_box)
 
 	var mv := VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 4)
+	mv.add_theme_constant_override("separation", 5)
 	my_box.add_child(mv)
 
 	var mr_h := HBoxContainer.new()
 	mv.add_child(mr_h)
-	_lb_my_rank_lbl = _make_lbl("我的排名：第 -- 名", 18, Color(0.46, 0.18, 0.02))
+	_lb_my_rank_lbl = _make_lbl("我的排名：第 -- 名", 22, Color(0.46, 0.18, 0.02))
 	_lb_my_rank_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mr_h.add_child(_lb_my_rank_lbl)
-	_lb_my_score_lbl = _make_lbl("0 分", 20, Color(0.92, 0.40, 0.04))
+	_lb_my_score_lbl = _make_lbl("0 分", 24, Color(0.92, 0.40, 0.04))
 	mr_h.add_child(_lb_my_score_lbl)
 
-	_lb_gap_lbl = _make_lbl("打完一局即可上榜冲击更高名次！", 13, Color(0.50, 0.32, 0.12))
+	_lb_gap_lbl = _make_lbl("打完一局即可上榜冲击更高名次！", 17, Color(0.50, 0.32, 0.12))
 	mv.add_child(_lb_gap_lbl)
 
 	# Scrollable Ranking List
@@ -359,12 +359,12 @@ func _build_leaderboard_ui() -> void:
 
 	_lb_list_vbox = VBoxContainer.new()
 	_lb_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_lb_list_vbox.add_theme_constant_override("separation", 6)
+	_lb_list_vbox.add_theme_constant_override("separation", 8)
 	sc.add_child(_lb_list_vbox)
 
 	# Optional TapTap Native Official Leaderboard Button (shown when configured in TapTap App)
-	_lb_native_btn = _make_3d_btn("打开 TapTap 官方全服榜", Color(0.14, 0.72, 0.78), Color(0.06, 0.44, 0.50), Color.WHITE, 16)
-	_lb_native_btn.custom_minimum_size = Vector2(0, 42)
+	_lb_native_btn = _make_3d_btn("打开 TapTap 官方全服榜", Color(0.14, 0.72, 0.78), Color(0.06, 0.44, 0.50), Color.WHITE, 20)
+	_lb_native_btn.custom_minimum_size = Vector2(0, 56)
 	_lb_native_btn.visible = false
 	_lb_native_btn.pressed.connect(func() -> void:
 		if OS.has_feature("web"):
@@ -455,20 +455,20 @@ func refresh_leaderboard() -> void:
 		row_p.add_child(rh)
 
 		var rk_col := Color(0.92, 0.52, 0.04) if rank_i == 1 else (Color(0.46, 0.54, 0.62) if rank_i == 2 else (Color(0.72, 0.42, 0.16) if rank_i == 3 else Color(0.48, 0.36, 0.22)))
-		var rk_lbl := _make_lbl("#%d" % rank_i, 17, rk_col)
-		rk_lbl.custom_minimum_size = Vector2(36, 0)
+		var rk_lbl := _make_lbl("#%d" % rank_i, 21, rk_col)
+		rk_lbl.custom_minimum_size = Vector2(46, 0)
 		rh.add_child(rk_lbl)
 
-		var nm_lbl := _make_lbl(String(r["name"]), 16, Color(0.28, 0.14, 0.02))
+		var nm_lbl := _make_lbl(String(r["name"]), 20, Color(0.28, 0.14, 0.02))
 		nm_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rh.add_child(nm_lbl)
 
-		var tier_lbl := _make_lbl(_score_rank_tier(sc_val), 13, Color(0.56, 0.24, 0.86))
-		tier_lbl.custom_minimum_size = Vector2(34, 0)
+		var tier_lbl := _make_lbl(_score_rank_tier(sc_val), 17, Color(0.56, 0.24, 0.86))
+		tier_lbl.custom_minimum_size = Vector2(44, 0)
 		tier_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rh.add_child(tier_lbl)
 
-		var sc_lbl := _make_lbl("%d" % sc_val, 17, Color(0.88, 0.38, 0.04))
+		var sc_lbl := _make_lbl("%d" % sc_val, 21, Color(0.88, 0.38, 0.04))
 		rh.add_child(sc_lbl)
 
 func _make_lbl(txt: String, sz: int, col: Color) -> Label:

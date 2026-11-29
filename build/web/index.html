@@ -189,13 +189,15 @@
 
 	<script src="index.js"></script>
 	<script>
-	// Cap WebGL DPR to 1.35x on high-DPI mobile phones (3x DPR = 5x more GPU fragments on Android!)
+	// Keep WebGL crisp at Retina clarity (~820px+ backing width, 2.0x-2.3x DPR) while avoiding excessive 3x-4x fragment bloat
 	(function () {
 		try {
 			var realDpr = window.devicePixelRatio || 1;
-			if (realDpr > 1.35) {
+			var cssW = Math.max(320, window.innerWidth || 390);
+			var maxDpr = Math.max(2.0, Math.min(2.35, 840 / cssW));
+			if (realDpr > maxDpr) {
 				Object.defineProperty(window, 'devicePixelRatio', {
-					get: function () { return 1.35; },
+					get: function () { return maxDpr; },
 					configurable: true
 				});
 			}
@@ -448,7 +450,7 @@
 		};
 	}());
 	(function () {
-		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":7830016,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":10428768,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 		const GODOT_THREADS_ENABLED = false;
 		const statusOverlay = document.getElementById('status');
 		const barFill = document.getElementById('bar-fill');

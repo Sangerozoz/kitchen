@@ -187,13 +187,15 @@
 
 	<script src="$GODOT_URL"></script>
 	<script>
-	// Cap WebGL DPR to 1.35x on high-DPI mobile phones (3x DPR = 5x more GPU fragments on Android!)
+	// Keep WebGL crisp at Retina clarity (~820px+ backing width, 2.0x-2.3x DPR) while avoiding excessive 3x-4x fragment bloat
 	(function () {
 		try {
 			var realDpr = window.devicePixelRatio || 1;
-			if (realDpr > 1.35) {
+			var cssW = Math.max(320, window.innerWidth || 390);
+			var maxDpr = Math.max(2.0, Math.min(2.35, 840 / cssW));
+			if (realDpr > maxDpr) {
 				Object.defineProperty(window, 'devicePixelRatio', {
-					get: function () { return 1.35; },
+					get: function () { return maxDpr; },
 					configurable: true
 				});
 			}

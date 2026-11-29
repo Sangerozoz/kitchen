@@ -152,18 +152,18 @@ func _build_ui() -> void:
 	_top_hud.tex_star = _tex_star_gold
 	_top_hud.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_top_hud.offset_top = 6.0
-	_top_hud.offset_bottom = 68.0
-	_top_hud.offset_left = 12.0
-	_top_hud.offset_right = -12.0
+	_top_hud.offset_bottom = 78.0
+	_top_hud.offset_left = 8.0
+	_top_hud.offset_right = -8.0
 	hud_safe.add_child(_top_hud)
 
 	# --- COMPACT CARTOON BUFF & FEEDBACK STACK ---
 	_buff_stack = VBoxContainer.new()
 	_buff_stack.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_buff_stack.offset_top = 78.0
-	_buff_stack.offset_bottom = 220.0
-	_buff_stack.offset_left = -90.0
-	_buff_stack.offset_right = 90.0
+	_buff_stack.offset_top = 86.0
+	_buff_stack.offset_bottom = 240.0
+	_buff_stack.offset_left = -98.0
+	_buff_stack.offset_right = 98.0
 	_buff_stack.add_theme_constant_override("separation", 6)
 	_buff_stack.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_buff_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -210,24 +210,24 @@ func _build_ui() -> void:
 	_skill_rack.cute_font = _cute_font
 	_skill_rack.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_skill_rack.offset_left = 10.0
-	_skill_rack.offset_top = 84.0
-	_skill_rack.offset_right = 132.0
-	_skill_rack.offset_bottom = 520.0
+	_skill_rack.offset_top = 92.0
+	_skill_rack.offset_right = 166.0
+	_skill_rack.offset_bottom = 600.0
 	_skill_rack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_skill_rack.visible = false
 	hud_safe.add_child(_skill_rack)
 
 	# --- ULTRA-COMPACT TOUCH HINT PILL (well above bottom safe margin) ---
-	_hint_panel = _make_pill_panel(Color(0.99, 0.96, 0.85, 0.90), Color(0.38, 0.22, 0.08, 0.92), 8)
+	_hint_panel = _make_pill_panel(Color(0.99, 0.96, 0.85, 0.90), Color(0.38, 0.22, 0.08, 0.92), 10)
 	_hint_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_hint_panel.offset_left = -68.0
-	_hint_panel.offset_right = 68.0
-	_hint_panel.offset_top = -176.0
-	_hint_panel.offset_bottom = -142.0
+	_hint_panel.offset_left = -84.0
+	_hint_panel.offset_right = 84.0
+	_hint_panel.offset_top = -182.0
+	_hint_panel.offset_bottom = -138.0
 	_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_safe.add_child(_hint_panel)
 
-	var hint_lbl := _make_label("拖动割草", 17, Color(0.30, 0.17, 0.05), HORIZONTAL_ALIGNMENT_CENTER, true)
+	var hint_lbl := _make_label("拖动割草", 22, Color(0.30, 0.17, 0.05), HORIZONTAL_ALIGNMENT_CENTER, true)
 	hint_lbl.add_theme_constant_override("outline_size", 0)
 	_hint_panel.add_child(hint_lbl)
 
@@ -238,19 +238,19 @@ func _build_ui() -> void:
 	var sound_safe := _make_safe_container(root)
 	_sound_btn = SoundToggleButton.new()
 	_sound_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_sound_btn.offset_left = -78.0
-	_sound_btn.offset_right = -14.0
+	_sound_btn.offset_left = -84.0
+	_sound_btn.offset_right = -12.0
 	_sound_btn.offset_top = 8.0
-	_sound_btn.offset_bottom = 72.0
+	_sound_btn.offset_bottom = 80.0
 	_sound_btn.pressed.connect(func() -> void: mute_toggled.emit())
 	sound_safe.add_child(_sound_btn)
 
 	_pause_btn = PauseToggleButton.new()
 	_pause_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_pause_btn.offset_left = -78.0
-	_pause_btn.offset_right = -14.0
-	_pause_btn.offset_top = 152.0
-	_pause_btn.offset_bottom = 216.0
+	_pause_btn.offset_left = -84.0
+	_pause_btn.offset_right = -12.0
+	_pause_btn.offset_top = 168.0
+	_pause_btn.offset_bottom = 240.0
 	_pause_btn.visible = false
 	_pause_btn.pressed.connect(func() -> void: pause_requested.emit())
 	sound_safe.add_child(_pause_btn)
@@ -373,13 +373,13 @@ func _update_sound_btn_pos(in_gameplay: bool) -> void:
 	if _sound_btn == null:
 		return
 	if in_gameplay:
-		# Larger 64x64 button cleanly below score pill, symmetrically opposite top-left minimap
-		_sound_btn.offset_top = 78.0
-		_sound_btn.offset_bottom = 142.0
+		# Crisp 72x72 button cleanly below score pill
+		_sound_btn.offset_top = 86.0
+		_sound_btn.offset_bottom = 158.0
 	else:
 		# Clean top-right corner of safe area (below mini-app capsule) on Title & GameOver screens
 		_sound_btn.offset_top = 8.0
-		_sound_btn.offset_bottom = 72.0
+		_sound_btn.offset_bottom = 80.0
 
 func _process(_delta: float) -> void:
 	var vp := get_viewport()
@@ -418,26 +418,26 @@ func _build_title_overlay(root: Control) -> void:
 
 	var title_safe := _make_safe_container(_title_overlay)
 
-	# Top-left Coin Wallet Pill (symmetric with top-right Sound button!)
-	_title_coin_pill = _make_pill_panel(Color(1.0, 0.92, 0.44, 0.96), Color(0.42, 0.22, 0.04, 0.95), 8)
+	# Top-left Coin Wallet Pill (crisp & generous for mobile readability!)
+	_title_coin_pill = _make_pill_panel(Color(1.0, 0.92, 0.44, 0.96), Color(0.42, 0.22, 0.04, 0.95), 10)
 	_title_coin_pill.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_title_coin_pill.offset_left = 14.0
-	_title_coin_pill.offset_right = 152.0
-	_title_coin_pill.offset_top = 12.0
-	_title_coin_pill.offset_bottom = 56.0
+	_title_coin_pill.offset_left = 12.0
+	_title_coin_pill.offset_right = 186.0
+	_title_coin_pill.offset_top = 10.0
+	_title_coin_pill.offset_bottom = 66.0
 	title_safe.add_child(_title_coin_pill)
 	var coin_row := HBoxContainer.new()
 	coin_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	coin_row.add_theme_constant_override("separation", 6)
+	coin_row.add_theme_constant_override("separation", 8)
 	_title_coin_pill.add_child(coin_row)
 	if _tex_coin != null:
 		var coin_ic := TextureRect.new()
 		coin_ic.texture = _tex_coin
-		coin_ic.custom_minimum_size = Vector2(26.0, 26.0)
+		coin_ic.custom_minimum_size = Vector2(36.0, 36.0)
 		coin_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		coin_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		coin_row.add_child(coin_ic)
-	_title_coin_lbl = _make_label("0", 20, Color(0.30, 0.14, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_title_coin_lbl = _make_label("0", 26, Color(0.30, 0.14, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
 	_title_coin_lbl.add_theme_constant_override("outline_size", 0)
 	coin_row.add_child(_title_coin_lbl)
 
@@ -455,10 +455,10 @@ func _build_title_overlay(root: Control) -> void:
 
 	# Crisp Title Logo neatly tucked in upper area so the LIVE MAP shines in the center!
 	_title_logo = TextureRect.new()
-	_title_logo.anchor_left = 0.14
-	_title_logo.anchor_right = 0.86
-	_title_logo.anchor_top = 0.075
-	_title_logo.anchor_bottom = 0.255
+	_title_logo.anchor_left = 0.13
+	_title_logo.anchor_right = 0.87
+	_title_logo.anchor_top = 0.072
+	_title_logo.anchor_bottom = 0.245
 	_title_logo.offset_left = 0.0
 	_title_logo.offset_right = 0.0
 	_title_logo.offset_top = 0.0
@@ -466,7 +466,7 @@ func _build_title_overlay(root: Control) -> void:
 	_title_logo.texture = load("res://assets/ui/title_logo.png")
 	_title_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_title_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_title_logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_title_logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_title_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_safe.add_child(_title_logo)
 
@@ -481,14 +481,14 @@ func _build_title_overlay(root: Control) -> void:
 
 	# Right-Side Compact Vertical Column: [签到] -> [排行] -> [开局冲刺]
 	var right_col := VBoxContainer.new()
-	right_col.anchor_left = 0.965
-	right_col.anchor_right = 0.965
-	right_col.anchor_top = 0.255
-	right_col.anchor_bottom = 0.255
-	right_col.offset_left = -80.0
+	right_col.anchor_left = 0.972
+	right_col.anchor_right = 0.972
+	right_col.anchor_top = 0.238
+	right_col.anchor_bottom = 0.238
+	right_col.offset_left = -96.0
 	right_col.offset_right = 0.0
 	right_col.offset_top = 0.0
-	right_col.offset_bottom = 306.0
+	right_col.offset_bottom = 360.0
 	right_col.add_theme_constant_override("separation", 12)
 	title_safe.add_child(right_col)
 
@@ -498,7 +498,7 @@ func _build_title_overlay(root: Control) -> void:
 	_title_signin_btn.icon_tex = _tex_coin
 	_title_signin_btn.bg_col = Color(0.96, 0.36, 0.56)
 	_title_signin_btn.lip_col = Color(0.64, 0.14, 0.32)
-	_title_signin_btn.custom_minimum_size = Vector2(80.0, 92.0)
+	_title_signin_btn.custom_minimum_size = Vector2(96.0, 112.0)
 	_title_signin_btn.pressed.connect(func() -> void: signin_requested.emit())
 	right_col.add_child(_title_signin_btn)
 
@@ -508,7 +508,7 @@ func _build_title_overlay(root: Control) -> void:
 	_title_rank_btn.icon_tex = _tex_crown
 	_title_rank_btn.bg_col = Color(0.98, 0.68, 0.14)
 	_title_rank_btn.lip_col = Color(0.68, 0.36, 0.04)
-	_title_rank_btn.custom_minimum_size = Vector2(80.0, 92.0)
+	_title_rank_btn.custom_minimum_size = Vector2(96.0, 112.0)
 	_title_rank_btn.pressed.connect(func() -> void: leaderboard_requested.emit())
 	right_col.add_child(_title_rank_btn)
 
@@ -519,7 +519,7 @@ func _build_title_overlay(root: Control) -> void:
 	_title_ad_btn.bg_col = Color(0.18, 0.76, 0.34)
 	_title_ad_btn.lip_col = Color(0.07, 0.46, 0.16)
 	_title_ad_btn.show_play_badge = true
-	_title_ad_btn.custom_minimum_size = Vector2(80.0, 92.0)
+	_title_ad_btn.custom_minimum_size = Vector2(96.0, 112.0)
 	_title_ad_btn.pressed.connect(func() -> void: start_ad_requested.emit())
 	right_col.add_child(_title_ad_btn)
 
@@ -530,14 +530,14 @@ func _build_title_overlay(root: Control) -> void:
 	_title_garage_btn.icon_tex = load("res://assets/sprites/showcase_classic.png")
 	_title_garage_btn.bg_col = Color(0.20, 0.62, 0.96)
 	_title_garage_btn.lip_col = Color(0.08, 0.36, 0.68)
-	_title_garage_btn.anchor_left = 0.035
-	_title_garage_btn.anchor_right = 0.035
-	_title_garage_btn.anchor_top = 0.255
-	_title_garage_btn.anchor_bottom = 0.255
+	_title_garage_btn.anchor_left = 0.028
+	_title_garage_btn.anchor_right = 0.028
+	_title_garage_btn.anchor_top = 0.238
+	_title_garage_btn.anchor_bottom = 0.238
 	_title_garage_btn.offset_left = 0.0
-	_title_garage_btn.offset_right = 80.0
-	_title_garage_btn.offset_top = 208.0
-	_title_garage_btn.offset_bottom = 300.0
+	_title_garage_btn.offset_right = 96.0
+	_title_garage_btn.offset_top = 248.0
+	_title_garage_btn.offset_bottom = 360.0
 	_title_garage_btn.pressed.connect(func() -> void: garage_requested.emit())
 	title_safe.add_child(_title_garage_btn)
 
@@ -709,26 +709,26 @@ func _build_pause_overlay(root: Control) -> void:
 	_pause_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(316.0, 0.0)
+	card.custom_minimum_size = Vector2(400.0, 0.0)
 	var csb := StyleBoxFlat.new()
 	csb.bg_color = Color(1.0, 0.97, 0.88)
 	csb.border_color = Color(0.24, 0.56, 0.14)
 	csb.set_border_width_all(6)
-	csb.set_corner_radius_all(28)
+	csb.set_corner_radius_all(30)
 	csb.shadow_color = Color(0.04, 0.12, 0.02, 0.38)
 	csb.shadow_size = 14
-	csb.content_margin_left = 24
-	csb.content_margin_right = 24
-	csb.content_margin_top = 24
-	csb.content_margin_bottom = 24
+	csb.content_margin_left = 26
+	csb.content_margin_right = 26
+	csb.content_margin_top = 26
+	csb.content_margin_bottom = 26
 	card.add_theme_stylebox_override("panel", csb)
 	center.add_child(card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 16)
 	card.add_child(vb)
 
-	var title := _make_label("游戏暂停", 28, Color(0.28, 0.14, 0.03), HORIZONTAL_ALIGNMENT_CENTER, true)
+	var title := _make_label("游戏暂停", 34, Color(0.28, 0.14, 0.03), HORIZONTAL_ALIGNMENT_CENTER, true)
 	title.add_theme_constant_override("outline_size", 0)
 	vb.add_child(title)
 
@@ -749,10 +749,10 @@ func _make_pause_btn(txt: String, bg: Color, border: Color, font_col: Color) -> 
 	b.text = txt
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.custom_minimum_size = Vector2(0.0, 56.0)
+	b.custom_minimum_size = Vector2(0.0, 68.0)
 	if _cute_font != null:
 		b.add_theme_font_override("font", _cute_font)
-	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_font_size_override("font_size", 26)
 	b.add_theme_color_override("font_color", font_col)
 	b.add_theme_color_override("font_hover_color", font_col)
 	b.add_theme_color_override("font_pressed_color", font_col)
@@ -814,18 +814,18 @@ func _build_roguelite_overlay(root: Control) -> void:
 
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 20)
+	vb.add_theme_constant_override("separation", 22)
 	center.add_child(vb)
 
 	# Bold golden outlined header floating cleanly above the 3 horizontal cards!
-	_rogue_title_lbl = _make_label("升级奖励", 38, Color(1.0, 0.92, 0.42), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_rogue_title_lbl = _make_label("升级奖励", 44, Color(1.0, 0.92, 0.42), HORIZONTAL_ALIGNMENT_CENTER, true)
 	_rogue_title_lbl.add_theme_color_override("font_outline_color", Color(0.28, 0.12, 0.02))
-	_rogue_title_lbl.add_theme_constant_override("outline_size", 9)
+	_rogue_title_lbl.add_theme_constant_override("outline_size", 10)
 	_rogue_title_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
 	_rogue_title_lbl.add_theme_constant_override("shadow_offset_y", 4)
 	vb.add_child(_rogue_title_lbl)
 
-	# Horizontal row of 3 tall vertical collectible cards (icon on top, text below!)
+	# Horizontal row of 3 tall, spacious mobile-legible collectible cards!
 	_rogue_cards_box = HBoxContainer.new()
 	_rogue_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_rogue_cards_box.add_theme_constant_override("separation", 10)
@@ -833,18 +833,18 @@ func _build_roguelite_overlay(root: Control) -> void:
 
 	var reroll_row := HBoxContainer.new()
 	reroll_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	reroll_row.add_theme_constant_override("separation", 12)
+	reroll_row.add_theme_constant_override("separation", 16)
 	vb.add_child(reroll_row)
 
 	_rogue_reroll_btn = _make_pause_btn("免费刷新 (1)", Color(0.18, 0.72, 0.32), Color(0.10, 0.46, 0.18), Color.WHITE)
-	_rogue_reroll_btn.custom_minimum_size = Vector2(182.0, 48.0)
-	_rogue_reroll_btn.add_theme_font_size_override("font_size", 17)
+	_rogue_reroll_btn.custom_minimum_size = Vector2(246.0, 68.0)
+	_rogue_reroll_btn.add_theme_font_size_override("font_size", 23)
 	_rogue_reroll_btn.pressed.connect(func() -> void: roguelite_reroll_requested.emit())
 	reroll_row.add_child(_rogue_reroll_btn)
 
 	_rogue_take_all_btn = _make_pause_btn("看视频·全都要!", Color(0.96, 0.68, 0.08), Color(0.66, 0.36, 0.02), Color(0.28, 0.12, 0.02))
-	_rogue_take_all_btn.custom_minimum_size = Vector2(188.0, 48.0)
-	_rogue_take_all_btn.add_theme_font_size_override("font_size", 17)
+	_rogue_take_all_btn.custom_minimum_size = Vector2(246.0, 68.0)
+	_rogue_take_all_btn.add_theme_font_size_override("font_size", 23)
 	_rogue_take_all_btn.pressed.connect(func() -> void: roguelite_take_all_requested.emit())
 	reroll_row.add_child(_rogue_take_all_btn)
 
@@ -861,43 +861,43 @@ func _build_roguelite_overlay(root: Control) -> void:
 	_extend_overlay.add_child(ext_center)
 
 	var ext_panel := PanelContainer.new()
-	ext_panel.custom_minimum_size = Vector2(342.0, 0.0)
+	ext_panel.custom_minimum_size = Vector2(440.0, 0.0)
 	var ep_sb := StyleBoxFlat.new()
 	ep_sb.bg_color = Color(1.0, 0.98, 0.90)
 	ep_sb.border_color = Color(0.96, 0.68, 0.08)
-	ep_sb.set_border_width_all(5)
-	ep_sb.set_corner_radius_all(28)
+	ep_sb.set_border_width_all(6)
+	ep_sb.set_corner_radius_all(30)
 	ep_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
 	ep_sb.shadow_size = 18
-	ep_sb.content_margin_left = 22
-	ep_sb.content_margin_right = 22
-	ep_sb.content_margin_top = 24
-	ep_sb.content_margin_bottom = 20
+	ep_sb.content_margin_left = 26
+	ep_sb.content_margin_right = 26
+	ep_sb.content_margin_top = 28
+	ep_sb.content_margin_bottom = 24
 	ext_panel.add_theme_stylebox_override("panel", ep_sb)
 	ext_center.add_child(ext_panel)
 
 	var ev := VBoxContainer.new()
-	ev.add_theme_constant_override("separation", 14)
+	ev.add_theme_constant_override("separation", 16)
 	ext_panel.add_child(ev)
 
-	var ext_title := _make_label("神装刚成型!", 30, Color(0.88, 0.44, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
+	var ext_title := _make_label("神装刚成型!", 36, Color(0.88, 0.44, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
 	ext_title.add_theme_constant_override("outline_size", 0)
 	ev.add_child(ext_title)
 
-	_extend_desc_lbl = _make_label("保留全部技能再爽割 30 秒!", 17, Color(0.32, 0.20, 0.08), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_extend_desc_lbl = _make_label("保留全部技能再爽割 30 秒!", 22, Color(0.32, 0.20, 0.08), HORIZONTAL_ALIGNMENT_CENTER, true)
 	_extend_desc_lbl.add_theme_constant_override("outline_size", 0)
 	_extend_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ev.add_child(_extend_desc_lbl)
 
 	_extend_ad_btn = _make_pause_btn("看视频 · 续时 +30秒", Color(0.18, 0.76, 0.34), Color(0.08, 0.46, 0.16), Color.WHITE)
-	_extend_ad_btn.custom_minimum_size = Vector2(0.0, 56.0)
-	_extend_ad_btn.add_theme_font_size_override("font_size", 20)
+	_extend_ad_btn.custom_minimum_size = Vector2(0.0, 68.0)
+	_extend_ad_btn.add_theme_font_size_override("font_size", 25)
 	_extend_ad_btn.pressed.connect(func() -> void: extend_time_ad_requested.emit())
 	ev.add_child(_extend_ad_btn)
 
 	var skip_btn := _make_pause_btn("直接结算", Color(0.92, 0.88, 0.78), Color(0.68, 0.60, 0.48), Color(0.38, 0.28, 0.16))
-	skip_btn.custom_minimum_size = Vector2(0.0, 44.0)
-	skip_btn.add_theme_font_size_override("font_size", 17)
+	skip_btn.custom_minimum_size = Vector2(0.0, 56.0)
+	skip_btn.add_theme_font_size_override("font_size", 21)
 	skip_btn.pressed.connect(func() -> void: extend_time_skip_requested.emit())
 	ev.add_child(skip_btn)
 
@@ -1012,15 +1012,15 @@ func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerol
 		var card_btn := Button.new()
 		card_btn.focus_mode = Control.FOCUS_NONE
 		card_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		card_btn.custom_minimum_size = Vector2(134.0, 274.0)
+		card_btn.custom_minimum_size = Vector2(166.0, 356.0)
 		var csb := StyleBoxFlat.new()
 		csb.bg_color = card_bg
 		csb.border_color = border_col
 		csb.border_width_left = 4 if rarity == "legendary" else 3
 		csb.border_width_right = 4 if rarity == "legendary" else 3
 		csb.border_width_top = 4 if rarity == "legendary" else 3
-		csb.border_width_bottom = 7 if rarity == "legendary" else 6
-		csb.set_corner_radius_all(18)
+		csb.border_width_bottom = 8 if rarity == "legendary" else 6
+		csb.set_corner_radius_all(22)
 		csb.shadow_color = sh_col
 		csb.shadow_size = sh_sz
 		var ch_sb := csb.duplicate() as StyleBoxFlat
@@ -1034,11 +1034,11 @@ func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerol
 		# Inner vertical stack: Rarity Strip -> Title -> Icon Medallion -> Level/Time Tag -> Description Box
 		var col := VBoxContainer.new()
 		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		col.offset_left = 7.0
-		col.offset_right = -7.0
-		col.offset_top = 7.0
-		col.offset_bottom = -9.0
-		col.add_theme_constant_override("separation", 5)
+		col.offset_left = 8.0
+		col.offset_right = -8.0
+		col.offset_top = 9.0
+		col.offset_bottom = -11.0
+		col.add_theme_constant_override("separation", 6)
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card_btn.add_child(col)
 
@@ -1052,20 +1052,20 @@ func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerol
 		rar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var rsb := StyleBoxFlat.new()
 		rsb.bg_color = rar_col
-		rsb.set_corner_radius_all(8)
-		rsb.content_margin_left = 8
-		rsb.content_margin_right = 8
-		rsb.content_margin_top = 1
-		rsb.content_margin_bottom = 1
+		rsb.set_corner_radius_all(10)
+		rsb.content_margin_left = 11
+		rsb.content_margin_right = 11
+		rsb.content_margin_top = 2
+		rsb.content_margin_bottom = 2
 		rar_panel.add_theme_stylebox_override("panel", rsb)
-		var rar_lbl := _make_label(rar_text, 11, Color(1.0, 0.99, 0.94), HORIZONTAL_ALIGNMENT_CENTER, true)
+		var rar_lbl := _make_label(rar_text, 16, Color(1.0, 0.99, 0.94), HORIZONTAL_ALIGNMENT_CENTER, true)
 		rar_lbl.add_theme_constant_override("outline_size", 0)
 		rar_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rar_panel.add_child(rar_lbl)
 		rar_row.add_child(rar_panel)
 
 		# 1. Skill Name Header
-		var tl := _make_label(title_s, 18, Color(0.46, 0.22, 0.02) if rarity == "legendary" else Color(0.24, 0.12, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
+		var tl := _make_label(title_s, 22, Color(0.46, 0.22, 0.02) if rarity == "legendary" else Color(0.24, 0.12, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
 		tl.add_theme_color_override("font_outline_color", Color(1.0, 0.99, 0.92))
 		tl.add_theme_constant_override("outline_size", 3)
 		tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1073,26 +1073,26 @@ func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerol
 
 		# 2. Center Glossy Circular Icon Medallion (with top-left "新" or "限时" corner badge!)
 		var icon_stage := Control.new()
-		icon_stage.custom_minimum_size = Vector2(120.0, 78.0)
+		icon_stage.custom_minimum_size = Vector2(148.0, 98.0)
 		icon_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(icon_stage)
 
 		var medal := PanelContainer.new()
 		medal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		medal.set_anchors_preset(Control.PRESET_CENTER)
-		medal.offset_left = -35.0
-		medal.offset_right = 35.0
-		medal.offset_top = -35.0
-		medal.offset_bottom = 35.0
+		medal.offset_left = -45.0
+		medal.offset_right = 45.0
+		medal.offset_top = -45.0
+		medal.offset_bottom = 45.0
 		var msb := StyleBoxFlat.new()
 		msb.bg_color = Color(0.20, 0.14, 0.04) if rarity == "legendary" else (Color(0.14, 0.20, 0.28) if is_timed else Color(0.99, 0.97, 0.90))
 		msb.border_color = border_col if rarity == "legendary" or rarity == "epic" else Color(0.24, 0.12, 0.04)
 		msb.set_border_width_all(4)
-		msb.set_corner_radius_all(35)
-		msb.content_margin_left = 7
-		msb.content_margin_right = 7
-		msb.content_margin_top = 7
-		msb.content_margin_bottom = 7
+		msb.set_corner_radius_all(45)
+		msb.content_margin_left = 8
+		msb.content_margin_right = 8
+		msb.content_margin_top = 8
+		msb.content_margin_bottom = 8
 		medal.add_theme_stylebox_override("panel", msb)
 		icon_stage.add_child(medal)
 
@@ -1105,14 +1105,14 @@ func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerol
 
 		# Corner "新" badge for brand-new permanent skills, or "限时" for timed!
 		if is_new and not is_timed:
-			var new_lbl := _make_label("新", 15, Color(0.18, 0.78, 0.34), HORIZONTAL_ALIGNMENT_LEFT, true)
+			var new_lbl := _make_label("新", 18, Color(0.18, 0.78, 0.34), HORIZONTAL_ALIGNMENT_LEFT, true)
 			new_lbl.add_theme_color_override("font_outline_color", Color(1.0, 1.0, 1.0))
 			new_lbl.add_theme_constant_override("outline_size", 4)
 			new_lbl.position = Vector2(2.0, -2.0)
 			new_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			icon_stage.add_child(new_lbl)
 		elif is_timed:
-			var t_lbl := _make_label("限时", 12, rar_col, HORIZONTAL_ALIGNMENT_LEFT, true)
+			var t_lbl := _make_label("限时", 16, rar_col, HORIZONTAL_ALIGNMENT_LEFT, true)
 			t_lbl.add_theme_color_override("font_outline_color", Color(1.0, 1.0, 1.0))
 			t_lbl.add_theme_constant_override("outline_size", 3)
 			t_lbl.position = Vector2(1.0, -1.0)
@@ -1130,13 +1130,13 @@ func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerol
 		var tsb := StyleBoxFlat.new()
 		var is_upgrade_lv := (not is_timed and next_lv >= 2)
 		tsb.bg_color = Color(0.95, 0.62, 0.08) if is_upgrade_lv else rar_col
-		tsb.set_corner_radius_all(10)
-		tsb.content_margin_left = 8
-		tsb.content_margin_right = 8
-		tsb.content_margin_top = 2
-		tsb.content_margin_bottom = 2
+		tsb.set_corner_radius_all(12)
+		tsb.content_margin_left = 10
+		tsb.content_margin_right = 10
+		tsb.content_margin_top = 3
+		tsb.content_margin_bottom = 3
 		tag_panel.add_theme_stylebox_override("panel", tsb)
-		var tag_lbl := _make_label(tag_s, 12, Color(1.0, 0.99, 0.94), HORIZONTAL_ALIGNMENT_CENTER, true)
+		var tag_lbl := _make_label(tag_s, 16, Color(1.0, 0.99, 0.94), HORIZONTAL_ALIGNMENT_CENTER, true)
 		tag_lbl.add_theme_constant_override("outline_size", 0)
 		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tag_panel.add_child(tag_lbl)
@@ -1148,15 +1148,15 @@ func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerol
 		desc_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var dsb := StyleBoxFlat.new()
 		dsb.bg_color = Color(1.0, 0.99, 0.95, 0.96)
-		dsb.set_corner_radius_all(12)
-		dsb.content_margin_left = 5
-		dsb.content_margin_right = 5
-		dsb.content_margin_top = 5
-		dsb.content_margin_bottom = 5
+		dsb.set_corner_radius_all(14)
+		dsb.content_margin_left = 7
+		dsb.content_margin_right = 7
+		dsb.content_margin_top = 6
+		dsb.content_margin_bottom = 6
 		desc_panel.add_theme_stylebox_override("panel", dsb)
 		col.add_child(desc_panel)
 
-		var dl := _make_label(desc_s, 13, Color(0.32, 0.20, 0.08), HORIZONTAL_ALIGNMENT_CENTER, true)
+		var dl := _make_label(desc_s, 18, Color(0.30, 0.18, 0.06), HORIZONTAL_ALIGNMENT_CENTER, true)
 		dl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		dl.add_theme_constant_override("outline_size", 0)
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1499,31 +1499,31 @@ class TopHudWidget extends Control:
 
 		var t := Time.get_ticks_msec() * 0.001
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
-		var gap := 10.0
-		var center_w := clampf(w * 0.25, 112.0, 136.0)
+		var gap := 8.0
+		var center_w := clampf(w * 0.27, 130.0, 148.0)
 		var side_w := (w - center_w - gap * 2.0) * 0.5
-		var pill_h := 48.0
+		var pill_h := 58.0
 		var py := (h - pill_h) * 0.5
 
-		# 1. LEFT PILL: Mowed Area % + Real Glossy Grass Icon + Integrated Slim Green Progress Bar
+		# 1. LEFT PILL: Mowed Area / Level + Crisp Mipmapped Grass Icon + Integrated Green Progress Bar
 		var left_rect := Rect2(0.0, py, side_w, pill_h)
 		_draw_glossy_pill(left_rect, Color(0.99, 0.97, 0.87, 0.95), Color(0.28, 0.56, 0.14), Color(0.22, 0.44, 0.10))
 		if tex_grass != null:
-			draw_texture_rect(tex_grass, Rect2(left_rect.position.x + 8.0, left_rect.position.y + 4.0, 32.0, 32.0), false)
+			draw_texture_rect(tex_grass, Rect2(left_rect.position.x + 8.0, left_rect.position.y + 4.0, 40.0, 40.0), false)
 		var area_str := _custom_left_text if _custom_left_text != "" else ("%.1f%%" % (_area * 100.0))
-		_draw_outlined_text(font, area_str, Vector2(left_rect.position.x + 38.0, left_rect.position.y + 29.0), left_rect.size.x - 46.0, 22, Color(0.18, 0.46, 0.12), Color(1.0, 0.99, 0.92, 0.85))
+		_draw_outlined_text(font, area_str, Vector2(left_rect.position.x + 44.0, left_rect.position.y + 34.0), left_rect.size.x - 52.0, 25, Color(0.18, 0.46, 0.12), Color(1.0, 0.99, 0.92, 0.85))
 		# Slim progress bar inside lower rim of left pill (turns golden when nearing 100% clear!)
-		var bar_r := Rect2(left_rect.position.x + 14.0, left_rect.end.y - 10.5, left_rect.size.x - 28.0, 6.0)
-		_draw_capsule(bar_r, 3.0, Color(0.84, 0.88, 0.72))
+		var bar_r := Rect2(left_rect.position.x + 16.0, left_rect.end.y - 12.0, left_rect.size.x - 32.0, 7.0)
+		_draw_capsule(bar_r, 3.5, Color(0.84, 0.88, 0.72))
 		if _area > 0.005:
-			var fill_w := maxf(6.0, bar_r.size.x * _area)
+			var fill_w := maxf(7.0, bar_r.size.x * _area)
 			var bar_col := Color(1.0, 0.74, 0.12) if _area >= 0.85 else Color(0.36, 0.82, 0.20)
-			_draw_capsule(Rect2(bar_r.position.x, bar_r.position.y, fill_w, bar_r.size.y), 3.0, bar_col)
+			_draw_capsule(Rect2(bar_r.position.x, bar_r.position.y, fill_w, bar_r.size.y), 3.5, bar_col)
 
-		# 2. CENTER BADGE: Sunny Golden Clock Capsule + Real Glossy Clock Icon!
+		# 2. CENTER BADGE: Sunny Golden Clock Capsule + Crisp Mipmapped Clock Icon!
 		var secs := int(ceil(_time_left))
 		var urgent := secs <= 10 and _time_left > 0.0
-		var center_h := 54.0
+		var center_h := 64.0
 		var cy := (h - center_h) * 0.5
 		var wobble_x := sin(t * 28.0) * 2.2 if urgent else 0.0
 		var center_rect := Rect2(side_w + gap + wobble_x, cy, center_w, center_h)
@@ -1532,30 +1532,30 @@ class TopHudWidget extends Control:
 		var c_border := Color(0.46, 0.08, 0.08) if urgent else Color(0.40, 0.21, 0.04)
 		_draw_glossy_pill(center_rect, c_bg, c_border, c_lip)
 		if tex_clock != null:
-			draw_texture_rect(tex_clock, Rect2(center_rect.position.x + 8.0, center_rect.get_center().y - 17.0, 34.0, 34.0), false)
+			draw_texture_rect(tex_clock, Rect2(center_rect.position.x + 8.0, center_rect.get_center().y - 21.0, 42.0, 42.0), false)
 		var time_col := Color(1.0, 0.98, 0.90) if urgent else Color(0.28, 0.14, 0.03)
 		var time_out := Color(0.45, 0.08, 0.06) if urgent else Color(1.0, 0.96, 0.74, 0.8)
-		_draw_outlined_text(font, "%ds" % secs, Vector2(center_rect.position.x + 40.0, center_rect.get_center().y + 9.0), center_rect.size.x - 46.0, 26, time_col, time_out)
+		_draw_outlined_text(font, "%ds" % secs, Vector2(center_rect.position.x + 48.0, center_rect.get_center().y + 10.5), center_rect.size.x - 54.0, 30, time_col, time_out)
 
-		# 3. RIGHT PILL: Score + Real Glossy Star Icon + Popping 2x Stamp!
+		# 3. RIGHT PILL: Score + Crisp Mipmapped Star Icon + Popping 2x Stamp!
 		var right_rect := Rect2(side_w + center_w + gap * 2.0, py, side_w, pill_h)
 		var r_border := Color(0.92, 0.52, 0.04) if _fever else Color(0.46, 0.27, 0.06)
 		var r_lip := Color(0.86, 0.44, 0.02) if _fever else Color(0.78, 0.56, 0.18)
 		_draw_glossy_pill(right_rect, Color(0.99, 0.96, 0.85, 0.95), r_border, r_lip)
-		var star_sz := 32.0 * (1.0 + _score_pop * 0.16)
+		var star_sz := 40.0 * (1.0 + _score_pop * 0.16)
 		if tex_star != null:
-			var sc := Vector2(right_rect.position.x + 24.0, right_rect.get_center().y - 1.0)
+			var sc := Vector2(right_rect.position.x + 28.0, right_rect.get_center().y - 1.0)
 			draw_texture_rect(tex_star, Rect2(sc.x - star_sz * 0.5, sc.y - star_sz * 0.5, star_sz, star_sz), false)
-		var score_sz := int(24 + _score_pop * 3.0)
-		_draw_outlined_text(font, "%d" % _score, Vector2(right_rect.position.x + 38.0, right_rect.get_center().y + 8.5), right_rect.size.x - 46.0, score_sz, Color(0.32, 0.16, 0.03), Color(1.0, 0.96, 0.78, 0.85))
+		var score_sz := int(26 + _score_pop * 3.0)
+		_draw_outlined_text(font, "%d" % _score, Vector2(right_rect.position.x + 46.0, right_rect.get_center().y + 9.5), right_rect.size.x - 54.0, score_sz, Color(0.32, 0.16, 0.03), Color(1.0, 0.96, 0.78, 0.85))
 
 		# Cute bouncing 2x stamp badge on right pill when double reward is active!
 		if _fever:
 			var bp := 1.0 + 0.08 * sin(t * 9.0)
-			var bpos := Vector2(right_rect.end.x - 12.0, right_rect.position.y + 4.0)
-			draw_circle(bpos, 14.5 * bp, Color(0.38, 0.18, 0.03))
-			draw_circle(bpos, 12.2 * bp, Color(1.0, 0.36, 0.54))
-			draw_string(font, bpos + Vector2(-11.0, 6.0), "2×", HORIZONTAL_ALIGNMENT_CENTER, 22.0, 15, Color(1.0, 0.98, 0.72))
+			var bpos := Vector2(right_rect.end.x - 14.0, right_rect.position.y + 4.0)
+			draw_circle(bpos, 16.5 * bp, Color(0.38, 0.18, 0.03), true, -1.0, true)
+			draw_circle(bpos, 14.0 * bp, Color(1.0, 0.36, 0.54), true, -1.0, true)
+			draw_string(font, bpos + Vector2(-13.0, 6.5), "2×", HORIZONTAL_ALIGNMENT_CENTER, 26.0, 17, Color(1.0, 0.98, 0.72))
 
 	func _draw_glossy_pill(rect: Rect2, fill_col: Color, border_col: Color, lip_col: Color) -> void:
 		var r := rect.size.y * 0.5
@@ -1610,8 +1610,8 @@ class TopHudWidget extends Control:
 		var r := minf(radius, minf(rect.size.x * 0.5, rect.size.y * 0.5))
 		var lc := Vector2(rect.position.x + r, rect.position.y + rect.size.y * 0.5)
 		var rc := Vector2(rect.end.x - r, rect.position.y + rect.size.y * 0.5)
-		draw_circle(lc, r, col)
-		draw_circle(rc, r, col)
+		draw_circle(lc, r, col, true, -1.0, true)
+		draw_circle(rc, r, col, true, -1.0, true)
 		if rc.x > lc.x:
 			draw_rect(Rect2(lc.x, rect.position.y, rc.x - lc.x, rect.size.y), col)
 
@@ -1735,8 +1735,8 @@ class BuffPillWidget extends Control:
 		var r := minf(radius, minf(rect.size.x * 0.5, rect.size.y * 0.5))
 		var lc := Vector2(rect.position.x + r, rect.position.y + rect.size.y * 0.5)
 		var rc := Vector2(rect.end.x - r, rect.position.y + rect.size.y * 0.5)
-		draw_circle(lc, r, col)
-		draw_circle(rc, r, col)
+		draw_circle(lc, r, col, true, -1.0, true)
+		draw_circle(rc, r, col, true, -1.0, true)
 		if rc.x > lc.x:
 			draw_rect(Rect2(lc.x, rect.position.y, rc.x - lc.x, rect.size.y), col)
 
@@ -1819,8 +1819,8 @@ class StatusComicPill extends Control:
 		var r := minf(radius, minf(rect.size.x * 0.5, rect.size.y * 0.5))
 		var lc := Vector2(rect.position.x + r, rect.position.y + rect.size.y * 0.5)
 		var rc := Vector2(rect.end.x - r, rect.position.y + rect.size.y * 0.5)
-		draw_circle(lc, r, col)
-		draw_circle(rc, r, col)
+		draw_circle(lc, r, col, true, -1.0, true)
+		draw_circle(rc, r, col, true, -1.0, true)
 		if rc.x > lc.x:
 			draw_rect(Rect2(lc.x, rect.position.y, rc.x - lc.x, rect.size.y), col)
 
@@ -2317,8 +2317,8 @@ class CrownScoreBadge extends Control:
 		var r := minf(radius, minf(rect.size.x * 0.5, rect.size.y * 0.5))
 		var lc := Vector2(rect.position.x + r, rect.position.y + rect.size.y * 0.5)
 		var rc := Vector2(rect.end.x - r, rect.position.y + rect.size.y * 0.5)
-		draw_circle(lc, r, col)
-		draw_circle(rc, r, col)
+		draw_circle(lc, r, col, true, -1.0, true)
+		draw_circle(rc, r, col, true, -1.0, true)
 		if rc.x > lc.x:
 			draw_rect(Rect2(lc.x, rect.position.y, rc.x - lc.x, rect.size.y), col)
 
@@ -2552,8 +2552,8 @@ class GlossyStartButton extends Button:
 		var r := minf(radius, minf(rect.size.x * 0.5, rect.size.y * 0.5))
 		var lc := Vector2(rect.position.x + r, rect.position.y + rect.size.y * 0.5)
 		var rc := Vector2(rect.end.x - r, rect.position.y + rect.size.y * 0.5)
-		draw_circle(lc, r, col)
-		draw_circle(rc, r, col)
+		draw_circle(lc, r, col, true, -1.0, true)
+		draw_circle(rc, r, col, true, -1.0, true)
 		if rc.x > lc.x:
 			draw_rect(Rect2(lc.x, rect.position.y, rc.x - lc.x, rect.size.y), col)
 
@@ -2666,11 +2666,11 @@ class SoundToggleButton extends Button:
 			return
 		var s := r / 23.0
 		var c := size * 0.5 + Vector2(0.0, _press_anim * 2.5)
-		# Cartoon cream-gold badge (larger, clearer touch target!)
-		draw_circle(c + Vector2(0.0, 4.0 - _press_anim * 2.0), r, Color(0.14, 0.28, 0.05, 0.34))
-		draw_circle(c, r, Color(0.36, 0.20, 0.05))
-		draw_circle(c, r - 3.0 * s, Color(1.0, 0.96, 0.84) if not is_muted else Color(0.88, 0.86, 0.80))
-		draw_circle(c + Vector2(-r * 0.30, -r * 0.32), r * 0.20, Color(1.0, 1.0, 0.96, 0.72))
+		# Crisp antialiased cartoon cream-gold badge
+		draw_circle(c + Vector2(0.0, 4.0 - _press_anim * 2.0), r, Color(0.14, 0.28, 0.05, 0.34), true, -1.0, true)
+		draw_circle(c, r, Color(0.36, 0.20, 0.05), true, -1.0, true)
+		draw_circle(c, r - 3.0 * s, Color(1.0, 0.96, 0.84) if not is_muted else Color(0.88, 0.86, 0.80), true, -1.0, true)
+		draw_circle(c + Vector2(-r * 0.30, -r * 0.32), r * 0.20, Color(1.0, 1.0, 0.96, 0.72), true, -1.0, true)
 
 		var ink := Color(0.32, 0.17, 0.04) if not is_muted else Color(0.55, 0.45, 0.38)
 		# Bold scaled speaker cone
@@ -2684,11 +2684,11 @@ class SoundToggleButton extends Button:
 		])
 		draw_colored_polygon(cone, ink)
 		if is_muted:
-			draw_line(c + Vector2(5.5, -5.8) * s, c + Vector2(13.0, 5.8) * s, Color(0.88, 0.24, 0.20), 3.2 * s, false)
-			draw_line(c + Vector2(13.0, -5.8) * s, c + Vector2(5.5, 5.8) * s, Color(0.88, 0.24, 0.20), 3.2 * s, false)
+			draw_line(c + Vector2(5.5, -5.8) * s, c + Vector2(13.0, 5.8) * s, Color(0.88, 0.24, 0.20), 3.4 * s, true)
+			draw_line(c + Vector2(13.0, -5.8) * s, c + Vector2(5.5, 5.8) * s, Color(0.88, 0.24, 0.20), 3.4 * s, true)
 		else:
-			draw_arc(c + Vector2(3.6, 0.0) * s, 6.8 * s, -0.72, 0.72, 10, Color(0.24, 0.66, 0.16), 2.8 * s, false)
-			draw_arc(c + Vector2(3.6, 0.0) * s, 11.2 * s, -0.78, 0.78, 12, Color(0.24, 0.66, 0.16), 2.6 * s, false)
+			draw_arc(c + Vector2(3.6, 0.0) * s, 6.8 * s, -0.72, 0.72, 16, Color(0.24, 0.66, 0.16), 3.0 * s, true)
+			draw_arc(c + Vector2(3.6, 0.0) * s, 11.2 * s, -0.78, 0.78, 18, Color(0.24, 0.66, 0.16), 2.8 * s, true)
 
 
 # ==============================================================================
@@ -2786,8 +2786,8 @@ class RewardAdButton extends Button:
 		var r := minf(radius, minf(rect.size.x * 0.5, rect.size.y * 0.5))
 		var lc := Vector2(rect.position.x + r, rect.position.y + rect.size.y * 0.5)
 		var rc := Vector2(rect.end.x - r, rect.position.y + rect.size.y * 0.5)
-		draw_circle(lc, r, col)
-		draw_circle(rc, r, col)
+		draw_circle(lc, r, col, true, -1.0, true)
+		draw_circle(rc, r, col, true, -1.0, true)
 		if rc.x > lc.x:
 			draw_rect(Rect2(lc.x, rect.position.y, rc.x - lc.x, rect.size.y), col)
 
@@ -2921,8 +2921,8 @@ class GarageEntryButton extends Button:
 		var r := minf(radius, minf(rect.size.x * 0.5, rect.size.y * 0.5))
 		var lc := Vector2(rect.position.x + r, rect.position.y + rect.size.y * 0.5)
 		var rc := Vector2(rect.end.x - r, rect.position.y + rect.size.y * 0.5)
-		draw_circle(lc, r, col)
-		draw_circle(rc, r, col)
+		draw_circle(lc, r, col, true, -1.0, true)
+		draw_circle(rc, r, col, true, -1.0, true)
 		if rc.x > lc.x:
 			draw_rect(Rect2(lc.x, rect.position.y, rc.x - lc.x, rect.size.y), col)
 
@@ -2963,17 +2963,19 @@ class PauseToggleButton extends Button:
 			return
 		var s := r / 23.0
 		var c := size * 0.5 + Vector2(0.0, _press_anim * 2.5)
-		# Matching cream-gold cartoon round button
-		draw_circle(c + Vector2(0.0, 4.0 - _press_anim * 2.0), r, Color(0.14, 0.28, 0.05, 0.34))
-		draw_circle(c, r, Color(0.36, 0.20, 0.05))
-		draw_circle(c, r - 3.0 * s, Color(1.0, 0.96, 0.84))
-		draw_circle(c + Vector2(-r * 0.30, -r * 0.32), r * 0.20, Color(1.0, 1.0, 0.96, 0.72))
+		# Crisp antialiased cream-gold cartoon round button
+		draw_circle(c + Vector2(0.0, 4.0 - _press_anim * 2.0), r, Color(0.14, 0.28, 0.05, 0.34), true, -1.0, true)
+		draw_circle(c, r, Color(0.36, 0.20, 0.05), true, -1.0, true)
+		draw_circle(c, r - 3.0 * s, Color(1.0, 0.96, 0.84), true, -1.0, true)
+		draw_circle(c + Vector2(-r * 0.30, -r * 0.32), r * 0.20, Color(1.0, 1.0, 0.96, 0.72), true, -1.0, true)
 
 		var ink := Color(0.32, 0.17, 0.04)
-		var bar_w := 5.6 * s
-		var bar_h := 16.5 * s
-		draw_rect(Rect2(c.x - 6.8 * s, c.y - bar_h * 0.5, bar_w, bar_h), ink)
-		draw_rect(Rect2(c.x + 1.2 * s, c.y - bar_h * 0.5, bar_w, bar_h), ink)
+		var bar_r := 3.0 * s
+		var half_h := 6.2 * s
+		for bx in [c.x - 4.8 * s, c.x + 4.8 * s]:
+			draw_circle(Vector2(bx, c.y - half_h), bar_r, ink, true, -1.0, true)
+			draw_circle(Vector2(bx, c.y + half_h), bar_r, ink, true, -1.0, true)
+			draw_rect(Rect2(bx - bar_r, c.y - half_h, bar_r * 2.0, half_h * 2.0), ink)
 
 
 class HomeMapSwipeOverlay extends Control:
@@ -3067,30 +3069,30 @@ class SideIconButton extends Button:
 		var h := size.y
 		if w < 30.0 or h < 30.0:
 			return
-		var r := minf(w * 0.44, 32.0)
+		var r := minf(w * 0.43, 39.0)
 		var c := Vector2(w * 0.5, r + 4.0 + _press_anim * 3.0)
 
-		# Soft ground shadow + 3D lip + glossy cartoon icon circle
-		draw_circle(c + Vector2(0.0, 6.5 - _press_anim * 2.0), r, Color(0.05, 0.16, 0.04, 0.34))
-		draw_circle(c + Vector2(0.0, 4.0 - _press_anim * 2.5), r, lip_col)
-		draw_circle(c, r, Color(1.0, 0.98, 0.90))
-		draw_circle(c, r - 3.2, bg_col)
+		# Smooth antialiased ground shadow + 3D lip + glossy cartoon icon circle
+		draw_circle(c + Vector2(0.0, 7.0 - _press_anim * 2.0), r, Color(0.05, 0.16, 0.04, 0.34), true, -1.0, true)
+		draw_circle(c + Vector2(0.0, 4.5 - _press_anim * 2.5), r, lip_col, true, -1.0, true)
+		draw_circle(c, r, Color(1.0, 0.98, 0.90), true, -1.0, true)
+		draw_circle(c, r - 3.6, bg_col, true, -1.0, true)
 		# Glossy upper sheen
-		draw_circle(c + Vector2(-r * 0.24, -r * 0.26), r * 0.26, Color(1.0, 1.0, 1.0, 0.28))
+		draw_circle(c + Vector2(-r * 0.24, -r * 0.26), r * 0.26, Color(1.0, 1.0, 1.0, 0.28), true, -1.0, true)
 
 		if icon_tex != null:
-			var isz := r * 1.48
+			var isz := r * 1.46
 			draw_texture_rect(icon_tex, Rect2(c.x - isz * 0.5, c.y - isz * 0.5, isz, isz), false)
 
 		# Mini video play triangle badge for Rewarded Video ("开局冲刺")
 		if show_play_badge:
 			var bp := c + Vector2(r * 0.62, r * 0.58)
-			draw_circle(bp, 12.5, Color(0.08, 0.36, 0.12))
-			draw_circle(bp, 10.5, Color(1.0, 0.94, 0.38))
+			draw_circle(bp, 14.5, Color(0.08, 0.36, 0.12), true, -1.0, true)
+			draw_circle(bp, 12.2, Color(1.0, 0.94, 0.38), true, -1.0, true)
 			var tri := PackedVector2Array([
-				bp + Vector2(-3.2, -5.0),
-				bp + Vector2(-3.2, 5.0),
-				bp + Vector2(5.4, 0.0),
+				bp + Vector2(-3.8, -5.8),
+				bp + Vector2(-3.8, 5.8),
+				bp + Vector2(6.4, 0.0),
 			])
 			draw_colored_polygon(tri, Color(0.14, 0.52, 0.16))
 
@@ -3098,17 +3100,15 @@ class SideIconButton extends Button:
 		if show_red_dot:
 			var pulse := 1.0 + 0.14 * sin(Time.get_ticks_msec() * 0.008)
 			var dp := c + Vector2(r * 0.68, -r * 0.66)
-			draw_circle(dp, 9.0 * pulse, Color(1.0, 0.98, 0.92))
-			draw_circle(dp, 6.8 * pulse, Color(0.98, 0.22, 0.18))
+			draw_circle(dp, 10.5 * pulse, Color(1.0, 0.98, 0.92), true, -1.0, true)
+			draw_circle(dp, 8.0 * pulse, Color(0.98, 0.22, 0.18), true, -1.0, true)
 
-		# Crisp compact pill label directly below the circle icon
+		# Crisp bold label directly below the circle icon
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
 		var txt := "加载..." if _loading else label_text
-		var ly := c.y + r + 19.0
-		# Soft dark-brown outline for instant legibility over lush grass!
-		for off in [Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(0, -1.5), Vector2(0, 1.5), Vector2(0, 2.5)]:
-			draw_string(font, Vector2(0.0, ly) + off, txt, HORIZONTAL_ALIGNMENT_CENTER, w, 16, Color(0.14, 0.24, 0.06, 0.92))
-		draw_string(font, Vector2(0.0, ly), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 16, Color(1.0, 0.99, 0.92))
+		var ly := c.y + r + 23.0
+		draw_string_outline(font, Vector2(0.0, ly), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 20, 5, Color(0.12, 0.22, 0.05, 0.94))
+		draw_string(font, Vector2(0.0, ly), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 20, Color(1.0, 0.99, 0.92))
 
 class ActiveSkillRack extends Control:
 	var cute_font: Font
@@ -3120,14 +3120,14 @@ class ActiveSkillRack extends Control:
 
 	func _ready() -> void:
 		_sh_sb = StyleBoxFlat.new()
-		_sh_sb.set_corner_radius_all(13)
+		_sh_sb.set_corner_radius_all(16)
 		_bg_sb = StyleBoxFlat.new()
 		_bg_sb.set_border_width_all(3)
-		_bg_sb.set_corner_radius_all(13)
+		_bg_sb.set_corner_radius_all(16)
 		_pill_sb = StyleBoxFlat.new()
 		_pill_sb.border_color = Color(1.0, 0.98, 0.92)
-		_pill_sb.set_border_width_all(1)
-		_pill_sb.set_corner_radius_all(6)
+		_pill_sb.set_border_width_all(2)
+		_pill_sb.set_corner_radius_all(9)
 
 	func set_skills(items: Array[Dictionary]) -> void:
 		_skills = items
@@ -3139,8 +3139,8 @@ class ActiveSkillRack extends Control:
 		if _sh_sb == null:
 			_ready()
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
-		var sz := 46.0
-		var gap := 8.0
+		var sz := 64.0
+		var gap := 10.0
 		var max_per_col := 6
 		var t_now := Time.get_ticks_msec() * 0.001
 
@@ -3148,7 +3148,7 @@ class ActiveSkillRack extends Control:
 			var item: Dictionary = _skills[i]
 			var col_idx := i / max_per_col
 			var row_idx := i % max_per_col
-			var pos := Vector2(float(col_idx) * (sz + 8.0), float(row_idx) * (sz + gap))
+			var pos := Vector2(float(col_idx) * (sz + 10.0), float(row_idx) * (sz + gap))
 			var rect := Rect2(pos, Vector2(sz, sz))
 			var accent: Color = item.get("accent", Color(0.22, 0.72, 0.32))
 			var is_timed: bool = bool(item.get("is_timed", false))
@@ -3164,16 +3164,16 @@ class ActiveSkillRack extends Control:
 
 			# Drop shadow (reused StyleBoxFlat — ZERO per-frame allocation!)
 			_sh_sb.bg_color = Color(0.04, 0.12, 0.04, 0.34 * alpha)
-			draw_style_box(_sh_sb, Rect2(pos + Vector2(0.0, 3.5), Vector2(sz, sz)))
+			draw_style_box(_sh_sb, Rect2(pos + Vector2(0.0, 4.0), Vector2(sz, sz)))
 
 			# Main glossy badge background + colored border
-			_bg_sb.bg_color = Color(0.10, 0.16, 0.24, 0.86 * alpha) if is_timed else Color(0.99, 0.96, 0.87, 0.92)
+			_bg_sb.bg_color = Color(0.10, 0.16, 0.24, 0.88 * alpha) if is_timed else Color(0.99, 0.96, 0.87, 0.94)
 			_bg_sb.border_color = Color(accent.r, accent.g, accent.b, alpha)
 			draw_style_box(_bg_sb, rect)
 
-			# Glossy icon centered
+			# Crisp mipmapped icon centered
 			if tex != null:
-				var isz := 29.0 if is_timed else 32.0
+				var isz := 38.0 if is_timed else 44.0
 				var iy := pos.y + (4.0 if is_timed else 6.0)
 				var ix := pos.x + (sz - isz) * 0.5
 				draw_texture_rect(tex, Rect2(ix, iy, isz, isz), false, Color(1.0, 1.0, 1.0, alpha))
@@ -3183,23 +3183,24 @@ class ActiveSkillRack extends Control:
 				var tl := maxf(0.0, float(item.get("time_left", 0.0)))
 				var tm := maxf(0.1, float(item.get("time_max", 1.0)))
 				var ratio := clampf(tl / tm, 0.0, 1.0)
-				var bar_rect := Rect2(pos.x + 5.0, pos.y + sz - 9.0, sz - 10.0, 4.5)
+				var bar_rect := Rect2(pos.x + 6.0, pos.y + sz - 11.0, sz - 12.0, 6.0)
 				draw_rect(bar_rect, Color(0.0, 0.0, 0.0, 0.55 * alpha), true)
 				draw_rect(Rect2(bar_rect.position, Vector2(bar_rect.size.x * ratio, bar_rect.size.y)), Color(accent.r, accent.g, accent.b, alpha), true)
 
 				var sec_txt := ("%ds" % int(ceil(tl))) if tl >= 5.0 else ("%.1fs" % tl)
-				var ty := pos.y + sz - 11.5
-				draw_string_outline(font, Vector2(pos.x, ty), sec_txt, HORIZONTAL_ALIGNMENT_CENTER, sz, 12, 3, Color(0.05, 0.08, 0.14, 0.95 * alpha))
-				draw_string(font, Vector2(pos.x, ty), sec_txt, HORIZONTAL_ALIGNMENT_CENTER, sz, 12, Color(1.0, 0.98, 0.88, alpha))
+				var ty := pos.y + sz - 14.0
+				draw_string_outline(font, Vector2(pos.x, ty), sec_txt, HORIZONTAL_ALIGNMENT_CENTER, sz, 16, 4, Color(0.05, 0.08, 0.14, 0.95 * alpha))
+				draw_string(font, Vector2(pos.x, ty), sec_txt, HORIZONTAL_ALIGNMENT_CENTER, sz, 16, Color(1.0, 0.98, 0.88, alpha))
 			else:
-				# Permanent skill level badge (Lv.1 / Lv.2 ... / MAX)
+				# Large crisp permanent skill level badge (Lv.1 / Lv.2 ... / MAX)
 				var lv := int(item.get("level", 1))
 				var max_lv := int(item.get("max_level", 5))
 				var is_max := lv >= max_lv
 				var lbl_txt := "MAX" if is_max else ("Lv.%d" % lv)
-				var pill_w := 34.0
-				var pill_h := 14.0
-				var pill_pos := Vector2(pos.x + sz - pill_w + 3.0, pos.y + sz - pill_h + 2.0)
+				var pill_w := 50.0
+				var pill_h := 22.0
+				var pill_pos := Vector2(pos.x + sz - pill_w + 5.0, pos.y + sz - pill_h + 4.0)
 				_pill_sb.bg_color = Color(0.95, 0.64, 0.08) if is_max else accent
 				draw_style_box(_pill_sb, Rect2(pill_pos, Vector2(pill_w, pill_h)))
-				draw_string(font, Vector2(pill_pos.x, pill_pos.y + 11.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_w, 10, Color(1.0, 0.99, 0.94))
+				draw_string_outline(font, Vector2(pill_pos.x, pill_pos.y + 16.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_w, 15, 3, Color(0.10, 0.14, 0.08, 0.85))
+				draw_string(font, Vector2(pill_pos.x, pill_pos.y + 16.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_w, 15, Color(1.0, 0.99, 0.94))
