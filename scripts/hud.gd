@@ -470,48 +470,37 @@ func _build_title_overlay(root: Control) -> void:
 	_title_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_safe.add_child(_title_logo)
 
-	# Left & Right Glossy Level-Switch Arrows flanking the live map window!
+	# Single-map clean home screen: hide legacy multi-map arrows & "阳光大草原" banner
 	_title_prev_btn = _make_level_arrow_btn("<")
-	_title_prev_btn.anchor_left = 0.035
-	_title_prev_btn.anchor_right = 0.035
-	_title_prev_btn.anchor_top = 0.43
-	_title_prev_btn.anchor_bottom = 0.43
-	_title_prev_btn.offset_left = 0.0
-	_title_prev_btn.offset_right = 46.0
-	_title_prev_btn.offset_top = -24.0
-	_title_prev_btn.offset_bottom = 24.0
-	_title_prev_btn.pressed.connect(func() -> void: level_prev_requested.emit())
+	_title_prev_btn.visible = false
 	title_safe.add_child(_title_prev_btn)
 
 	_title_next_btn = _make_level_arrow_btn(">")
-	_title_next_btn.anchor_left = 0.965
-	_title_next_btn.anchor_right = 0.965
-	_title_next_btn.anchor_top = 0.43
-	_title_next_btn.anchor_bottom = 0.43
-	_title_next_btn.offset_left = -46.0
-	_title_next_btn.offset_right = 0.0
-	_title_next_btn.offset_top = -24.0
-	_title_next_btn.offset_bottom = 24.0
-	_title_next_btn.pressed.connect(func() -> void: level_next_requested.emit())
+	_title_next_btn.visible = false
 	title_safe.add_child(_title_next_btn)
 
-	# Top-Mid Side Floating Buttons: Left = 7-Day Sign-In | Right = Leaderboard
+	# Right-Side Compact Vertical Column: [签到] -> [排行] -> [开局冲刺]
+	var right_col := VBoxContainer.new()
+	right_col.anchor_left = 0.965
+	right_col.anchor_right = 0.965
+	right_col.anchor_top = 0.255
+	right_col.anchor_bottom = 0.255
+	right_col.offset_left = -80.0
+	right_col.offset_right = 0.0
+	right_col.offset_top = 0.0
+	right_col.offset_bottom = 306.0
+	right_col.add_theme_constant_override("separation", 12)
+	title_safe.add_child(right_col)
+
 	_title_signin_btn = SideIconButton.new()
 	_title_signin_btn.label_text = "签到"
 	_title_signin_btn.cute_font = _cute_font
 	_title_signin_btn.icon_tex = _tex_coin
 	_title_signin_btn.bg_col = Color(0.96, 0.36, 0.56)
 	_title_signin_btn.lip_col = Color(0.64, 0.14, 0.32)
-	_title_signin_btn.anchor_left = 0.035
-	_title_signin_btn.anchor_right = 0.035
-	_title_signin_btn.anchor_top = 0.285
-	_title_signin_btn.anchor_bottom = 0.285
-	_title_signin_btn.offset_left = 0.0
-	_title_signin_btn.offset_right = 80.0
-	_title_signin_btn.offset_top = -44.0
-	_title_signin_btn.offset_bottom = 48.0
+	_title_signin_btn.custom_minimum_size = Vector2(80.0, 92.0)
 	_title_signin_btn.pressed.connect(func() -> void: signin_requested.emit())
-	title_safe.add_child(_title_signin_btn)
+	right_col.add_child(_title_signin_btn)
 
 	_title_rank_btn = SideIconButton.new()
 	_title_rank_btn.label_text = "排行"
@@ -519,34 +508,9 @@ func _build_title_overlay(root: Control) -> void:
 	_title_rank_btn.icon_tex = _tex_crown
 	_title_rank_btn.bg_col = Color(0.98, 0.68, 0.14)
 	_title_rank_btn.lip_col = Color(0.68, 0.36, 0.04)
-	_title_rank_btn.anchor_left = 0.965
-	_title_rank_btn.anchor_right = 0.965
-	_title_rank_btn.anchor_top = 0.285
-	_title_rank_btn.anchor_bottom = 0.285
-	_title_rank_btn.offset_left = -80.0
-	_title_rank_btn.offset_right = 0.0
-	_title_rank_btn.offset_top = -44.0
-	_title_rank_btn.offset_bottom = 48.0
+	_title_rank_btn.custom_minimum_size = Vector2(80.0, 92.0)
 	_title_rank_btn.pressed.connect(func() -> void: leaderboard_requested.emit())
-	title_safe.add_child(_title_rank_btn)
-
-	# Side Floating Icon Buttons: Left = Garage Icon Button | Right = Start Boost Icon Button
-	_title_garage_btn = SideIconButton.new()
-	_title_garage_btn.label_text = "车库"
-	_title_garage_btn.cute_font = _cute_font
-	_title_garage_btn.icon_tex = load("res://assets/sprites/showcase_classic.png")
-	_title_garage_btn.bg_col = Color(0.20, 0.62, 0.96)
-	_title_garage_btn.lip_col = Color(0.08, 0.36, 0.68)
-	_title_garage_btn.anchor_left = 0.035
-	_title_garage_btn.anchor_right = 0.035
-	_title_garage_btn.anchor_top = 0.605
-	_title_garage_btn.anchor_bottom = 0.605
-	_title_garage_btn.offset_left = 0.0
-	_title_garage_btn.offset_right = 80.0
-	_title_garage_btn.offset_top = -44.0
-	_title_garage_btn.offset_bottom = 48.0
-	_title_garage_btn.pressed.connect(func() -> void: garage_requested.emit())
-	title_safe.add_child(_title_garage_btn)
+	right_col.add_child(_title_rank_btn)
 
 	_title_ad_btn = SideIconButton.new()
 	_title_ad_btn.label_text = "开局冲刺"
@@ -555,34 +519,27 @@ func _build_title_overlay(root: Control) -> void:
 	_title_ad_btn.bg_col = Color(0.18, 0.76, 0.34)
 	_title_ad_btn.lip_col = Color(0.07, 0.46, 0.16)
 	_title_ad_btn.show_play_badge = true
-	_title_ad_btn.anchor_left = 0.965
-	_title_ad_btn.anchor_right = 0.965
-	_title_ad_btn.anchor_top = 0.605
-	_title_ad_btn.anchor_bottom = 0.605
-	_title_ad_btn.offset_left = -80.0
-	_title_ad_btn.offset_right = 0.0
-	_title_ad_btn.offset_top = -44.0
-	_title_ad_btn.offset_bottom = 48.0
+	_title_ad_btn.custom_minimum_size = Vector2(80.0, 92.0)
 	_title_ad_btn.pressed.connect(func() -> void: start_ad_requested.emit())
-	title_safe.add_child(_title_ad_btn)
+	right_col.add_child(_title_ad_btn)
 
-	# Ultra-Clean Single-Line Map Pill: e.g. "阳光大草原"
-	var lvl_card := _make_pill_panel(Color(1.0, 0.98, 0.90, 0.95), Color(0.24, 0.56, 0.14, 0.96), 8)
-	lvl_card.anchor_left = 0.17
-	lvl_card.anchor_right = 0.83
-	lvl_card.anchor_top = 0.718
-	lvl_card.anchor_bottom = 0.782
-	lvl_card.offset_left = 0.0
-	lvl_card.offset_right = 0.0
-	lvl_card.offset_top = 0.0
-	lvl_card.offset_bottom = 0.0
-	lvl_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_safe.add_child(lvl_card)
-
-	_title_level_lbl = _make_label("阳光大草原", 22, Color(0.26, 0.14, 0.03), HORIZONTAL_ALIGNMENT_CENTER, true)
-	_title_level_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_title_level_lbl.add_theme_constant_override("outline_size", 0)
-	lvl_card.add_child(_title_level_lbl)
+	# Left-Side Hero Garage Button (cleanly framed in thumb zone!)
+	_title_garage_btn = SideIconButton.new()
+	_title_garage_btn.label_text = "车库"
+	_title_garage_btn.cute_font = _cute_font
+	_title_garage_btn.icon_tex = load("res://assets/sprites/showcase_classic.png")
+	_title_garage_btn.bg_col = Color(0.20, 0.62, 0.96)
+	_title_garage_btn.lip_col = Color(0.08, 0.36, 0.68)
+	_title_garage_btn.anchor_left = 0.035
+	_title_garage_btn.anchor_right = 0.035
+	_title_garage_btn.anchor_top = 0.615
+	_title_garage_btn.anchor_bottom = 0.615
+	_title_garage_btn.offset_left = 0.0
+	_title_garage_btn.offset_right = 80.0
+	_title_garage_btn.offset_top = -46.0
+	_title_garage_btn.offset_bottom = 46.0
+	_title_garage_btn.pressed.connect(func() -> void: garage_requested.emit())
+	title_safe.add_child(_title_garage_btn)
 
 	# Sole Primary Glossy Start Button ("开始割草" -> 90s True-Infinite Roguelite!)
 	_title_start_art = load("res://assets/ui/start_btn_text.png")
@@ -592,8 +549,8 @@ func _build_title_overlay(root: Control) -> void:
 	_title_start_btn.cute_font = _cute_font
 	_title_start_btn.anchor_left = 0.11
 	_title_start_btn.anchor_right = 0.89
-	_title_start_btn.anchor_top = 0.816
-	_title_start_btn.anchor_bottom = 0.916
+	_title_start_btn.anchor_top = 0.785
+	_title_start_btn.anchor_bottom = 0.890
 	_title_start_btn.offset_left = 0.0
 	_title_start_btn.offset_right = 0.0
 	_title_start_btn.offset_top = 0.0
@@ -634,13 +591,11 @@ func _make_level_arrow_btn(txt: String) -> Button:
 	b.add_theme_stylebox_override("disabled", d)
 	return b
 
-func set_title_level_info(level_title: String, is_unlocked: bool, can_prev: bool, can_next: bool) -> void:
-	if _title_level_lbl != null:
-		_title_level_lbl.text = level_title
+func set_title_level_info(_level_title: String, is_unlocked: bool, _can_prev: bool, _can_next: bool) -> void:
 	if _title_prev_btn != null:
-		_title_prev_btn.visible = can_prev
+		_title_prev_btn.visible = false
 	if _title_next_btn != null:
-		_title_next_btn.visible = can_next
+		_title_next_btn.visible = false
 	if _title_start_btn != null:
 		if is_unlocked:
 			_title_start_btn.art_texture = _title_start_art
