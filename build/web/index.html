@@ -189,13 +189,13 @@
 
 	<script src="index.js"></script>
 	<script>
-	// Cap WebGL DPR to 1.5x on high-DPI mobile phones (3x DPR = 4x more GPU fragments on Android!)
+	// Cap WebGL DPR to 1.35x on high-DPI mobile phones (3x DPR = 5x more GPU fragments on Android!)
 	(function () {
 		try {
 			var realDpr = window.devicePixelRatio || 1;
-			if (realDpr > 1.5) {
+			if (realDpr > 1.35) {
 				Object.defineProperty(window, 'devicePixelRatio', {
-					get: function () { return 1.5; },
+					get: function () { return 1.35; },
 					configurable: true
 				});
 			}
@@ -370,8 +370,85 @@
 			}
 		};
 	}());
+
+	// TapTap H5 Official Leaderboard Bridge (tap.getLeaderboardManager)
+	window.__TAP_LEADERBOARD_CONFIG = window.__TAP_LEADERBOARD_CONFIG || {
+		// 在 TapTap 开发者中心「游戏服务 -> 游戏排行」新建总分降序榜后，将排行榜 ID 填入此处即可自动切换为云端全服榜
+		leaderboardId: ''
+	};
 	(function () {
-		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":5292672,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+		var cachedScoresJson = '';
+		function getMgr() {
+			try {
+				if (typeof window.tap !== 'undefined' && window.tap && typeof window.tap.getLeaderboardManager === 'function') {
+					return window.tap.getLeaderboardManager();
+				}
+			} catch (_e) {}
+			return null;
+		}
+		function getBoardId() {
+			return String((window.__TAP_LEADERBOARD_CONFIG && window.__TAP_LEADERBOARD_CONFIG.leaderboardId) || '').trim();
+		}
+		window.__TapLeaderboardBridge = {
+			isCloudReady: function () {
+				return !!(getMgr() && getBoardId());
+			},
+			submitScore: function (score) {
+				var mgr = getMgr();
+				var bid = getBoardId();
+				if (!mgr || !bid || !(score > 0)) return 'local_only';
+				try {
+					var p = mgr.submitScores({ leaderboardId: bid, score: Math.floor(score) });
+					if (p && typeof p.catch === 'function') p.catch(function () {});
+					return 'submitted';
+				} catch (_e) {
+					return 'error';
+				}
+			},
+			openNativeUI: function () {
+				var mgr = getMgr();
+				var bid = getBoardId();
+				if (!mgr || !bid) return 'unavailable';
+				try {
+					mgr.openLeaderboard({ leaderboardId: bid });
+					return 'opened';
+				} catch (_e) {
+					return 'error';
+				}
+			},
+			refreshScores: function () {
+				var mgr = getMgr();
+				var bid = getBoardId();
+				if (!mgr || !bid || typeof mgr.loadLeaderboardScores !== 'function') return 'local_only';
+				try {
+					var p = mgr.loadLeaderboardScores({ leaderboardId: bid, collection: 'PUBLIC', maxResults: 20 });
+					if (p && typeof p.then === 'function') {
+						p.then(function (res) {
+							var list = (res && (res.scores || res.list || res.data)) || [];
+							var rows = [];
+							for (var i = 0; i < list.length; i++) {
+								var it = list[i] || {};
+								rows.push({
+									name: String(it.userName || it.nickname || (it.user && it.user.name) || ('玩家' + (i + 1))),
+									score: Number(it.score || it.rawScore || 0),
+									rank: Number(it.rank || (i + 1))
+								});
+							}
+							cachedScoresJson = JSON.stringify(rows);
+						}).catch(function () {});
+					}
+					return 'loading';
+				} catch (_e) {
+					return 'error';
+				}
+			},
+			getCachedScores: function () {
+				return cachedScoresJson || '';
+			}
+		};
+	}());
+	(function () {
+		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":7831104,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 		const GODOT_THREADS_ENABLED = false;
 		const statusOverlay = document.getElementById('status');
 		const barFill = document.getElementById('bar-fill');

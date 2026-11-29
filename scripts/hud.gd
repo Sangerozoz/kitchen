@@ -2,16 +2,29 @@ extends CanvasLayer
 class_name GameHUD
 
 signal start_requested()
+signal infinite_start_requested()
+signal roguelite_choice_picked(upgrade_id: String)
+signal roguelite_reroll_requested()
+signal roguelite_take_all_requested()
+signal extend_time_ad_requested()
+signal extend_time_skip_requested()
 signal start_ad_requested()
 signal double_coins_ad_requested()
 signal garage_requested()
+signal signin_requested()
+signal leaderboard_requested()
+signal level_prev_requested()
+signal level_next_requested()
 signal restart_requested()
 signal home_requested()
+signal pause_requested()
+signal resume_requested()
 signal mute_toggled()
 signal star_landed(star_idx: int)
 
 var joystick: ThumbJoystick
 var garage: GarageOverlay
+var social: SocialOverlays
 
 var _cute_font: Font
 var _ui_font: Font
@@ -27,15 +40,33 @@ var _status_pill: StatusComicPill
 var _hint_panel: PanelContainer
 var _minimap: MinimapWidget
 var _sound_btn: SoundToggleButton
+var _pause_btn: PauseToggleButton
+var _pause_overlay: Control
+var _rogue_overlay: Control
+var _rogue_title_lbl: Label
+var _rogue_cards_box: HBoxContainer
+var _rogue_reroll_btn: Button
+var _rogue_take_all_btn: Button
+var _extend_overlay: Control
+var _extend_desc_lbl: Label
+var _extend_ad_btn: Button
+var _rogue_icon_cache: Dictionary = {}
+var _skill_rack: ActiveSkillRack
 
 var _title_overlay: Control
 var _title_logo: TextureRect
 var _title_start_btn: GlossyStartButton
-var _title_garage_btn: GarageEntryButton
-var _title_ad_btn: RewardAdButton
+var _title_start_art: Texture2D
+var _title_garage_btn: SideIconButton
+var _title_ad_btn: SideIconButton
+var _title_signin_btn: SideIconButton
+var _title_rank_btn: SideIconButton
 var _title_best_badge: CrownScoreBadge
 var _title_coin_pill: PanelContainer
 var _title_coin_lbl: Label
+var _title_prev_btn: Button
+var _title_next_btn: Button
+var _title_level_lbl: Label
 var _title_fade_tween: Tween
 
 var _safe_containers: Array[Control] = []
@@ -168,15 +199,23 @@ func _build_ui() -> void:
 	_status_pill.visible = false
 	_buff_stack.add_child(_status_pill)
 
-	# --- TOP-LEFT CARTOON MINIMAP (right below top HUD grass pill, clear of notch!) ---
+	# Top-left minimap hidden per design (clean full-screen view!)
 	_minimap = MinimapWidget.new()
 	_minimap.cute_font = _cute_font
-	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_minimap.offset_left = 14.0
-	_minimap.offset_right = 102.0
-	_minimap.offset_top = 78.0
-	_minimap.offset_bottom = 204.0
+	_minimap.visible = false
 	hud_safe.add_child(_minimap)
+
+	# --- LEFT-SIDE ACTIVE ROGUELITE SKILL RACK (Permanent Lv.X + Timed countdowns!) ---
+	_skill_rack = ActiveSkillRack.new()
+	_skill_rack.cute_font = _cute_font
+	_skill_rack.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_skill_rack.offset_left = 10.0
+	_skill_rack.offset_top = 84.0
+	_skill_rack.offset_right = 132.0
+	_skill_rack.offset_bottom = 520.0
+	_skill_rack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skill_rack.visible = false
+	hud_safe.add_child(_skill_rack)
 
 	# --- ULTRA-COMPACT TOUCH HINT PILL (well above bottom safe margin) ---
 	_hint_panel = _make_pill_panel(Color(0.99, 0.96, 0.85, 0.90), Color(0.38, 0.22, 0.08, 0.92), 8)
@@ -195,7 +234,7 @@ func _build_ui() -> void:
 	_build_title_overlay(root)
 	_build_gameover_overlay(root)
 
-	# Sound toggle layer (accessible on Title, Playing, and GameOver)
+	# Sound & Pause utility column (Pause only visible during active gameplay)
 	var sound_safe := _make_safe_container(root)
 	_sound_btn = SoundToggleButton.new()
 	_sound_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -206,10 +245,28 @@ func _build_ui() -> void:
 	_sound_btn.pressed.connect(func() -> void: mute_toggled.emit())
 	sound_safe.add_child(_sound_btn)
 
+	_pause_btn = PauseToggleButton.new()
+	_pause_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_pause_btn.offset_left = -78.0
+	_pause_btn.offset_right = -14.0
+	_pause_btn.offset_top = 152.0
+	_pause_btn.offset_bottom = 216.0
+	_pause_btn.visible = false
+	_pause_btn.pressed.connect(func() -> void: pause_requested.emit())
+	sound_safe.add_child(_pause_btn)
+
+	_build_pause_overlay(root)
+	_build_roguelite_overlay(root)
+
 	# Fullscreen Garage modal sits cleanly above sound button
 	garage = GarageOverlay.new()
 	garage.cute_font = _cute_font
 	root.add_child(garage)
+
+	# 7-Day Sign-In & Leaderboard Overlays
+	social = SocialOverlays.new()
+	social.cute_font = _cute_font
+	root.add_child(social)
 
 	# Topmost toast banner stays visible even over Garage modal!
 	var toast_safe := _make_safe_container(root)
@@ -331,7 +388,10 @@ func _process(_delta: float) -> void:
 		if cur_sz != _last_vp_size:
 			_apply_safe_area()
 	if _sound_btn != null and joystick != null:
-		joystick.excluded_rect = _sound_btn.get_global_rect().grow(10.0)
+		var excl := _sound_btn.get_global_rect()
+		if _pause_btn != null and _pause_btn.visible:
+			excl = excl.merge(_pause_btn.get_global_rect())
+		joystick.excluded_rect = excl.grow(10.0)
 
 func set_muted_visual(muted: bool) -> void:
 	if _sound_btn != null:
@@ -339,21 +399,22 @@ func set_muted_visual(muted: bool) -> void:
 		_sound_btn.queue_redraw()
 
 func _build_title_overlay(root: Control) -> void:
-	# Fullscreen illustrated Start Screen (blocks touch pass-through until Start button is tapped!)
+	# Transparent Live-Map Home Lobby (shows the real breathing lawn map behind floating HUD!)
 	_title_overlay = Control.new()
 	_title_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_title_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(_title_overlay)
 
-	# Fullscreen portrait meadow key art background (edge-to-edge behind safe area)
-	var bg := TextureRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.texture = load("res://assets/ui/start_bg.jpg")
-	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_title_overlay.add_child(bg)
+	# Subtle top/bottom vignette + swipe left/right on middle map window to switch levels!
+	var map_frame := HomeMapSwipeOverlay.new()
+	map_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	map_frame.swiped.connect(func(dir: int) -> void:
+		if dir > 0:
+			level_next_requested.emit()
+		else:
+			level_prev_requested.emit()
+	)
+	_title_overlay.add_child(map_frame)
 
 	var title_safe := _make_safe_container(_title_overlay)
 
@@ -361,9 +422,9 @@ func _build_title_overlay(root: Control) -> void:
 	_title_coin_pill = _make_pill_panel(Color(1.0, 0.92, 0.44, 0.96), Color(0.42, 0.22, 0.04, 0.95), 8)
 	_title_coin_pill.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_title_coin_pill.offset_left = 14.0
-	_title_coin_pill.offset_right = 166.0
-	_title_coin_pill.offset_top = 14.0
-	_title_coin_pill.offset_bottom = 58.0
+	_title_coin_pill.offset_right = 152.0
+	_title_coin_pill.offset_top = 12.0
+	_title_coin_pill.offset_bottom = 56.0
 	title_safe.add_child(_title_coin_pill)
 	var coin_row := HBoxContainer.new()
 	coin_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -372,20 +433,32 @@ func _build_title_overlay(root: Control) -> void:
 	if _tex_coin != null:
 		var coin_ic := TextureRect.new()
 		coin_ic.texture = _tex_coin
-		coin_ic.custom_minimum_size = Vector2(28.0, 28.0)
+		coin_ic.custom_minimum_size = Vector2(26.0, 26.0)
 		coin_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		coin_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		coin_row.add_child(coin_ic)
-	_title_coin_lbl = _make_label("0", 21, Color(0.30, 0.14, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_title_coin_lbl = _make_label("0", 20, Color(0.30, 0.14, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
 	_title_coin_lbl.add_theme_constant_override("outline_size", 0)
 	coin_row.add_child(_title_coin_lbl)
 
-	# Static Title Logo framed cleanly in upper sky inside safe area
+	# Compact Crown High-Score Badge tucked cleanly in top center when best_score > 0
+	_title_best_badge = CrownScoreBadge.new()
+	_title_best_badge.cute_font = _cute_font
+	_title_best_badge.tex_crown = _tex_crown
+	_title_best_badge.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_title_best_badge.offset_left = -64.0
+	_title_best_badge.offset_right = 64.0
+	_title_best_badge.offset_top = 12.0
+	_title_best_badge.offset_bottom = 54.0
+	_title_best_badge.visible = false
+	title_safe.add_child(_title_best_badge)
+
+	# Crisp Title Logo neatly tucked in upper area so the LIVE MAP shines in the center!
 	_title_logo = TextureRect.new()
-	_title_logo.anchor_left = 0.05
-	_title_logo.anchor_right = 0.95
-	_title_logo.anchor_top = 0.03
-	_title_logo.anchor_bottom = 0.36
+	_title_logo.anchor_left = 0.14
+	_title_logo.anchor_right = 0.86
+	_title_logo.anchor_top = 0.075
+	_title_logo.anchor_bottom = 0.255
 	_title_logo.offset_left = 0.0
 	_title_logo.offset_right = 0.0
 	_title_logo.offset_top = 0.0
@@ -397,30 +470,130 @@ func _build_title_overlay(root: Control) -> void:
 	_title_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_safe.add_child(_title_logo)
 
-	# Visual Crown + Best Score badge neatly above the Start button
-	_title_best_badge = CrownScoreBadge.new()
-	_title_best_badge.cute_font = _cute_font
-	_title_best_badge.tex_crown = _tex_crown
-	_title_best_badge.anchor_left = 0.27
-	_title_best_badge.anchor_right = 0.73
-	_title_best_badge.anchor_top = 0.688
-	_title_best_badge.anchor_bottom = 0.748
-	_title_best_badge.offset_left = 0.0
-	_title_best_badge.offset_right = 0.0
-	_title_best_badge.offset_top = 0.0
-	_title_best_badge.offset_bottom = 0.0
-	_title_best_badge.visible = false
-	title_safe.add_child(_title_best_badge)
+	# Left & Right Glossy Level-Switch Arrows flanking the live map window!
+	_title_prev_btn = _make_level_arrow_btn("<")
+	_title_prev_btn.anchor_left = 0.035
+	_title_prev_btn.anchor_right = 0.035
+	_title_prev_btn.anchor_top = 0.43
+	_title_prev_btn.anchor_bottom = 0.43
+	_title_prev_btn.offset_left = 0.0
+	_title_prev_btn.offset_right = 46.0
+	_title_prev_btn.offset_top = -24.0
+	_title_prev_btn.offset_bottom = 24.0
+	_title_prev_btn.pressed.connect(func() -> void: level_prev_requested.emit())
+	title_safe.add_child(_title_prev_btn)
 
-	# Glossy Start Button ("开始割草") matching loading bar slot
+	_title_next_btn = _make_level_arrow_btn(">")
+	_title_next_btn.anchor_left = 0.965
+	_title_next_btn.anchor_right = 0.965
+	_title_next_btn.anchor_top = 0.43
+	_title_next_btn.anchor_bottom = 0.43
+	_title_next_btn.offset_left = -46.0
+	_title_next_btn.offset_right = 0.0
+	_title_next_btn.offset_top = -24.0
+	_title_next_btn.offset_bottom = 24.0
+	_title_next_btn.pressed.connect(func() -> void: level_next_requested.emit())
+	title_safe.add_child(_title_next_btn)
+
+	# Top-Mid Side Floating Buttons: Left = 7-Day Sign-In | Right = Leaderboard
+	_title_signin_btn = SideIconButton.new()
+	_title_signin_btn.label_text = "签到"
+	_title_signin_btn.cute_font = _cute_font
+	_title_signin_btn.icon_tex = _tex_coin
+	_title_signin_btn.bg_col = Color(0.96, 0.36, 0.56)
+	_title_signin_btn.lip_col = Color(0.64, 0.14, 0.32)
+	_title_signin_btn.anchor_left = 0.035
+	_title_signin_btn.anchor_right = 0.035
+	_title_signin_btn.anchor_top = 0.285
+	_title_signin_btn.anchor_bottom = 0.285
+	_title_signin_btn.offset_left = 0.0
+	_title_signin_btn.offset_right = 80.0
+	_title_signin_btn.offset_top = -44.0
+	_title_signin_btn.offset_bottom = 48.0
+	_title_signin_btn.pressed.connect(func() -> void: signin_requested.emit())
+	title_safe.add_child(_title_signin_btn)
+
+	_title_rank_btn = SideIconButton.new()
+	_title_rank_btn.label_text = "排行"
+	_title_rank_btn.cute_font = _cute_font
+	_title_rank_btn.icon_tex = _tex_crown
+	_title_rank_btn.bg_col = Color(0.98, 0.68, 0.14)
+	_title_rank_btn.lip_col = Color(0.68, 0.36, 0.04)
+	_title_rank_btn.anchor_left = 0.965
+	_title_rank_btn.anchor_right = 0.965
+	_title_rank_btn.anchor_top = 0.285
+	_title_rank_btn.anchor_bottom = 0.285
+	_title_rank_btn.offset_left = -80.0
+	_title_rank_btn.offset_right = 0.0
+	_title_rank_btn.offset_top = -44.0
+	_title_rank_btn.offset_bottom = 48.0
+	_title_rank_btn.pressed.connect(func() -> void: leaderboard_requested.emit())
+	title_safe.add_child(_title_rank_btn)
+
+	# Side Floating Icon Buttons: Left = Garage Icon Button | Right = Start Boost Icon Button
+	_title_garage_btn = SideIconButton.new()
+	_title_garage_btn.label_text = "车库"
+	_title_garage_btn.cute_font = _cute_font
+	_title_garage_btn.icon_tex = load("res://assets/sprites/showcase_classic.png")
+	_title_garage_btn.bg_col = Color(0.20, 0.62, 0.96)
+	_title_garage_btn.lip_col = Color(0.08, 0.36, 0.68)
+	_title_garage_btn.anchor_left = 0.035
+	_title_garage_btn.anchor_right = 0.035
+	_title_garage_btn.anchor_top = 0.605
+	_title_garage_btn.anchor_bottom = 0.605
+	_title_garage_btn.offset_left = 0.0
+	_title_garage_btn.offset_right = 80.0
+	_title_garage_btn.offset_top = -44.0
+	_title_garage_btn.offset_bottom = 48.0
+	_title_garage_btn.pressed.connect(func() -> void: garage_requested.emit())
+	title_safe.add_child(_title_garage_btn)
+
+	_title_ad_btn = SideIconButton.new()
+	_title_ad_btn.label_text = "开局冲刺"
+	_title_ad_btn.cute_font = _cute_font
+	_title_ad_btn.icon_tex = _tex_boost_orb
+	_title_ad_btn.bg_col = Color(0.18, 0.76, 0.34)
+	_title_ad_btn.lip_col = Color(0.07, 0.46, 0.16)
+	_title_ad_btn.show_play_badge = true
+	_title_ad_btn.anchor_left = 0.965
+	_title_ad_btn.anchor_right = 0.965
+	_title_ad_btn.anchor_top = 0.605
+	_title_ad_btn.anchor_bottom = 0.605
+	_title_ad_btn.offset_left = -80.0
+	_title_ad_btn.offset_right = 0.0
+	_title_ad_btn.offset_top = -44.0
+	_title_ad_btn.offset_bottom = 48.0
+	_title_ad_btn.pressed.connect(func() -> void: start_ad_requested.emit())
+	title_safe.add_child(_title_ad_btn)
+
+	# Ultra-Clean Single-Line Map Pill: e.g. "阳光大草原"
+	var lvl_card := _make_pill_panel(Color(1.0, 0.98, 0.90, 0.95), Color(0.24, 0.56, 0.14, 0.96), 8)
+	lvl_card.anchor_left = 0.17
+	lvl_card.anchor_right = 0.83
+	lvl_card.anchor_top = 0.718
+	lvl_card.anchor_bottom = 0.782
+	lvl_card.offset_left = 0.0
+	lvl_card.offset_right = 0.0
+	lvl_card.offset_top = 0.0
+	lvl_card.offset_bottom = 0.0
+	lvl_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_safe.add_child(lvl_card)
+
+	_title_level_lbl = _make_label("阳光大草原", 22, Color(0.26, 0.14, 0.03), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_title_level_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_title_level_lbl.add_theme_constant_override("outline_size", 0)
+	lvl_card.add_child(_title_level_lbl)
+
+	# Sole Primary Glossy Start Button ("开始割草" -> 90s True-Infinite Roguelite!)
+	_title_start_art = load("res://assets/ui/start_btn_text.png")
 	_title_start_btn = GlossyStartButton.new()
 	_title_start_btn.text = "开始割草"
-	_title_start_btn.art_texture = load("res://assets/ui/start_btn_text.png")
+	_title_start_btn.art_texture = _title_start_art
 	_title_start_btn.cute_font = _cute_font
 	_title_start_btn.anchor_left = 0.11
 	_title_start_btn.anchor_right = 0.89
-	_title_start_btn.anchor_top = 0.770
-	_title_start_btn.anchor_bottom = 0.862
+	_title_start_btn.anchor_top = 0.816
+	_title_start_btn.anchor_bottom = 0.916
 	_title_start_btn.offset_left = 0.0
 	_title_start_btn.offset_right = 0.0
 	_title_start_btn.offset_top = 0.0
@@ -428,36 +601,56 @@ func _build_title_overlay(root: Control) -> void:
 	_title_start_btn.pressed.connect(func() -> void: start_requested.emit())
 	title_safe.add_child(_title_start_btn)
 
-	# Secondary Row below Start: Left = Garage Upgrade Entry, Right = Optional Rewarded Video Start Buff
-	_title_garage_btn = GarageEntryButton.new()
-	_title_garage_btn.text = "车库升级"
-	_title_garage_btn.cute_font = _cute_font
-	_title_garage_btn.font_size_override = 21
-	_title_garage_btn.anchor_left = 0.09
-	_title_garage_btn.anchor_right = 0.47
-	_title_garage_btn.anchor_top = 0.888
-	_title_garage_btn.anchor_bottom = 0.960
-	_title_garage_btn.offset_left = 0.0
-	_title_garage_btn.offset_right = 0.0
-	_title_garage_btn.offset_top = 0.0
-	_title_garage_btn.offset_bottom = 0.0
-	_title_garage_btn.pressed.connect(func() -> void: garage_requested.emit())
-	title_safe.add_child(_title_garage_btn)
+func _make_level_arrow_btn(txt: String) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if _cute_font != null:
+		b.add_theme_font_override("font", _cute_font)
+	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_color_override("font_color", Color(0.24, 0.44, 0.10))
+	b.add_theme_color_override("font_hover_color", Color(0.20, 0.38, 0.08))
+	b.add_theme_color_override("font_pressed_color", Color(0.18, 0.34, 0.06))
+	b.add_theme_color_override("font_disabled_color", Color(0.65, 0.64, 0.56))
+	var n := StyleBoxFlat.new()
+	n.bg_color = Color(1.0, 0.97, 0.86, 0.94)
+	n.border_color = Color(0.28, 0.54, 0.14)
+	n.border_width_left = 3
+	n.border_width_right = 3
+	n.border_width_top = 3
+	n.border_width_bottom = 5
+	n.set_corner_radius_all(24)
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(1.0, 0.99, 0.92, 0.98)
+	var p := n.duplicate() as StyleBoxFlat
+	p.border_width_bottom = 3
+	var d := n.duplicate() as StyleBoxFlat
+	d.bg_color = Color(0.90, 0.90, 0.84, 0.55)
+	d.border_color = Color(0.62, 0.64, 0.54, 0.55)
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", p)
+	b.add_theme_stylebox_override("disabled", d)
+	return b
 
-	_title_ad_btn = RewardAdButton.new()
-	_title_ad_btn.text = "开局冲刺+2×"
-	_title_ad_btn.cute_font = _cute_font
-	_title_ad_btn.font_size_override = 19
-	_title_ad_btn.anchor_left = 0.50
-	_title_ad_btn.anchor_right = 0.91
-	_title_ad_btn.anchor_top = 0.888
-	_title_ad_btn.anchor_bottom = 0.960
-	_title_ad_btn.offset_left = 0.0
-	_title_ad_btn.offset_right = 0.0
-	_title_ad_btn.offset_top = 0.0
-	_title_ad_btn.offset_bottom = 0.0
-	_title_ad_btn.pressed.connect(func() -> void: start_ad_requested.emit())
-	title_safe.add_child(_title_ad_btn)
+func set_title_level_info(level_title: String, is_unlocked: bool, can_prev: bool, can_next: bool) -> void:
+	if _title_level_lbl != null:
+		_title_level_lbl.text = level_title
+	if _title_prev_btn != null:
+		_title_prev_btn.visible = can_prev
+	if _title_next_btn != null:
+		_title_next_btn.visible = can_next
+	if _title_start_btn != null:
+		if is_unlocked:
+			_title_start_btn.art_texture = _title_start_art
+			_title_start_btn.text = "开始割草"
+			_title_start_btn.modulate = Color.WHITE
+		else:
+			_title_start_btn.art_texture = null
+			_title_start_btn.text = "暂未解锁"
+			_title_start_btn.modulate = Color(0.78, 0.78, 0.78, 0.92)
+		_title_start_btn.queue_redraw()
 
 func _build_gameover_overlay(root: Control) -> void:
 	_gameover_overlay = ColorRect.new()
@@ -548,10 +741,501 @@ func _build_gameover_overlay(root: Control) -> void:
 	_go_retry_btn.pressed.connect(func() -> void: restart_requested.emit())
 	go_safe.add_child(_go_retry_btn)
 
+func _build_pause_overlay(root: Control) -> void:
+	_pause_overlay = ColorRect.new()
+	_pause_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.color = Color(0.05, 0.14, 0.04, 0.68)
+	_pause_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pause_overlay.visible = false
+	root.add_child(_pause_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(316.0, 0.0)
+	var csb := StyleBoxFlat.new()
+	csb.bg_color = Color(1.0, 0.97, 0.88)
+	csb.border_color = Color(0.24, 0.56, 0.14)
+	csb.set_border_width_all(6)
+	csb.set_corner_radius_all(28)
+	csb.shadow_color = Color(0.04, 0.12, 0.02, 0.38)
+	csb.shadow_size = 14
+	csb.content_margin_left = 24
+	csb.content_margin_right = 24
+	csb.content_margin_top = 24
+	csb.content_margin_bottom = 24
+	card.add_theme_stylebox_override("panel", csb)
+	center.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	card.add_child(vb)
+
+	var title := _make_label("游戏暂停", 28, Color(0.28, 0.14, 0.03), HORIZONTAL_ALIGNMENT_CENTER, true)
+	title.add_theme_constant_override("outline_size", 0)
+	vb.add_child(title)
+
+	var resume_btn := _make_pause_btn("继续割草", Color(0.20, 0.76, 0.30), Color(0.08, 0.46, 0.16), Color.WHITE)
+	resume_btn.pressed.connect(func() -> void: resume_requested.emit())
+	vb.add_child(resume_btn)
+
+	var restart_btn := _make_pause_btn("重新开始", Color(1.0, 0.74, 0.14), Color(0.76, 0.40, 0.02), Color(0.28, 0.14, 0.02))
+	restart_btn.pressed.connect(func() -> void: restart_requested.emit())
+	vb.add_child(restart_btn)
+
+	var exit_btn := _make_pause_btn("退出到首页", Color(0.95, 0.40, 0.30), Color(0.62, 0.14, 0.10), Color.WHITE)
+	exit_btn.pressed.connect(func() -> void: home_requested.emit())
+	vb.add_child(exit_btn)
+
+func _make_pause_btn(txt: String, bg: Color, border: Color, font_col: Color) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(0.0, 56.0)
+	if _cute_font != null:
+		b.add_theme_font_override("font", _cute_font)
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_color_override("font_color", font_col)
+	b.add_theme_color_override("font_hover_color", font_col)
+	b.add_theme_color_override("font_pressed_color", font_col)
+	var n := StyleBoxFlat.new()
+	n.bg_color = bg
+	n.border_color = border
+	n.border_width_left = 3
+	n.border_width_right = 3
+	n.border_width_top = 3
+	n.border_width_bottom = 6
+	n.set_corner_radius_all(26)
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = bg.lightened(0.08)
+	var p := n.duplicate() as StyleBoxFlat
+	p.bg_color = bg.darkened(0.08)
+	p.border_width_bottom = 3
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", p)
+	return b
+
+func _build_roguelite_overlay(root: Control) -> void:
+	_rogue_icon_cache = {
+		"blade": load("res://assets/sprites/icon_blade.png"),
+		"orbit": load("res://assets/sprites/skill_whirlwind.png"),
+		"speed": load("res://assets/sprites/icon_speed.png"),
+		"armor": load("res://assets/sprites/icon_power.png"),
+		"exp": load("res://assets/ui/icon_grass.png"),
+		"coin": load("res://assets/sprites/icon_coin.png"),
+		"magnet": load("res://assets/sprites/skill_speed.png"),
+		"rainbow_rate": load("res://assets/sprites/pickup_boost.png"),
+		"flower_rate": load("res://assets/ui/icon_flower.png"),
+		"overdrive": load("res://assets/sprites/icon_speed.png"),
+		"giant_storm": load("res://assets/sprites/skill_whirlwind.png"),
+		"invincible": load("res://assets/sprites/skill_shield.png"),
+		"blackhole": load("res://assets/sprites/skill_speed.png"),
+		"golden_fever": load("res://assets/sprites/pickup_boost.png"),
+		"flower_rain": load("res://assets/ui/icon_flower.png"),
+		"meadow": load("res://assets/ui/icon_flower.png"),
+		"whirlwind": load("res://assets/sprites/skill_whirlwind.png"),
+		"shield": load("res://assets/sprites/skill_shield.png"),
+		"smash": load("res://assets/sprites/skill_smash.png"),
+		"super_fever": load("res://assets/sprites/pickup_boost.png"),
+		"power": load("res://assets/sprites/icon_power.png"),
+	}
+	if _skill_rack != null:
+		_skill_rack.icon_cache = _rogue_icon_cache
+
+	_rogue_overlay = ColorRect.new()
+	_rogue_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rogue_overlay.color = Color(0.05, 0.08, 0.12, 0.78)
+	_rogue_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_rogue_overlay.visible = false
+	root.add_child(_rogue_overlay)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rogue_overlay.add_child(center)
+
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 20)
+	center.add_child(vb)
+
+	# Bold golden outlined header floating cleanly above the 3 horizontal cards!
+	_rogue_title_lbl = _make_label("升级奖励", 38, Color(1.0, 0.92, 0.42), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_rogue_title_lbl.add_theme_color_override("font_outline_color", Color(0.28, 0.12, 0.02))
+	_rogue_title_lbl.add_theme_constant_override("outline_size", 9)
+	_rogue_title_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
+	_rogue_title_lbl.add_theme_constant_override("shadow_offset_y", 4)
+	vb.add_child(_rogue_title_lbl)
+
+	# Horizontal row of 3 tall vertical collectible cards (icon on top, text below!)
+	_rogue_cards_box = HBoxContainer.new()
+	_rogue_cards_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_rogue_cards_box.add_theme_constant_override("separation", 10)
+	vb.add_child(_rogue_cards_box)
+
+	var reroll_row := HBoxContainer.new()
+	reroll_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	reroll_row.add_theme_constant_override("separation", 12)
+	vb.add_child(reroll_row)
+
+	_rogue_reroll_btn = _make_pause_btn("免费刷新 (1)", Color(0.18, 0.72, 0.32), Color(0.10, 0.46, 0.18), Color.WHITE)
+	_rogue_reroll_btn.custom_minimum_size = Vector2(182.0, 48.0)
+	_rogue_reroll_btn.add_theme_font_size_override("font_size", 17)
+	_rogue_reroll_btn.pressed.connect(func() -> void: roguelite_reroll_requested.emit())
+	reroll_row.add_child(_rogue_reroll_btn)
+
+	_rogue_take_all_btn = _make_pause_btn("看视频·全都要!", Color(0.96, 0.68, 0.08), Color(0.66, 0.36, 0.02), Color(0.28, 0.12, 0.02))
+	_rogue_take_all_btn.custom_minimum_size = Vector2(188.0, 48.0)
+	_rogue_take_all_btn.add_theme_font_size_override("font_size", 17)
+	_rogue_take_all_btn.pressed.connect(func() -> void: roguelite_take_all_requested.emit())
+	reroll_row.add_child(_rogue_take_all_btn)
+
+	# --- 90s END-OF-RUN "+30s KEEP ALL MAX SKILLS" REWARDED VIDEO PROMPT ---
+	_extend_overlay = ColorRect.new()
+	_extend_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_extend_overlay.color = Color(0.05, 0.08, 0.14, 0.78)
+	_extend_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_extend_overlay.visible = false
+	root.add_child(_extend_overlay)
+
+	var ext_center := CenterContainer.new()
+	ext_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_extend_overlay.add_child(ext_center)
+
+	var ext_panel := PanelContainer.new()
+	ext_panel.custom_minimum_size = Vector2(342.0, 0.0)
+	var ep_sb := StyleBoxFlat.new()
+	ep_sb.bg_color = Color(1.0, 0.98, 0.90)
+	ep_sb.border_color = Color(0.96, 0.68, 0.08)
+	ep_sb.set_border_width_all(5)
+	ep_sb.set_corner_radius_all(28)
+	ep_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	ep_sb.shadow_size = 18
+	ep_sb.content_margin_left = 22
+	ep_sb.content_margin_right = 22
+	ep_sb.content_margin_top = 24
+	ep_sb.content_margin_bottom = 20
+	ext_panel.add_theme_stylebox_override("panel", ep_sb)
+	ext_center.add_child(ext_panel)
+
+	var ev := VBoxContainer.new()
+	ev.add_theme_constant_override("separation", 14)
+	ext_panel.add_child(ev)
+
+	var ext_title := _make_label("神装刚成型!", 30, Color(0.88, 0.44, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
+	ext_title.add_theme_constant_override("outline_size", 0)
+	ev.add_child(ext_title)
+
+	_extend_desc_lbl = _make_label("保留全部技能再爽割 30 秒!", 17, Color(0.32, 0.20, 0.08), HORIZONTAL_ALIGNMENT_CENTER, true)
+	_extend_desc_lbl.add_theme_constant_override("outline_size", 0)
+	_extend_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ev.add_child(_extend_desc_lbl)
+
+	_extend_ad_btn = _make_pause_btn("看视频 · 续时 +30秒", Color(0.18, 0.76, 0.34), Color(0.08, 0.46, 0.16), Color.WHITE)
+	_extend_ad_btn.custom_minimum_size = Vector2(0.0, 56.0)
+	_extend_ad_btn.add_theme_font_size_override("font_size", 20)
+	_extend_ad_btn.pressed.connect(func() -> void: extend_time_ad_requested.emit())
+	ev.add_child(_extend_ad_btn)
+
+	var skip_btn := _make_pause_btn("直接结算", Color(0.92, 0.88, 0.78), Color(0.68, 0.60, 0.48), Color(0.38, 0.28, 0.16))
+	skip_btn.custom_minimum_size = Vector2(0.0, 44.0)
+	skip_btn.add_theme_font_size_override("font_size", 17)
+	skip_btn.pressed.connect(func() -> void: extend_time_skip_requested.emit())
+	ev.add_child(skip_btn)
+
+func show_extend_time_prompt(cur_score: int, run_lv: int) -> void:
+	if _extend_overlay == null:
+		return
+	_extend_desc_lbl.text = "当前 %d 分 · Lv.%d\n保留全部满级技能 + 送5秒彩虹冲刺\n再爽割 30 秒冲击新纪录!" % [cur_score, run_lv]
+	if _extend_ad_btn != null:
+		_extend_ad_btn.disabled = false
+		_extend_ad_btn.text = "看视频 · 续时 +30秒"
+	_extend_overlay.visible = true
+	if joystick != null:
+		joystick.enabled = false
+
+func hide_extend_time_prompt() -> void:
+	if _extend_overlay != null:
+		_extend_overlay.visible = false
+
+func style_take_all_btn(take_all_left: int) -> void:
+	if _rogue_take_all_btn == null:
+		return
+	_rogue_take_all_btn.visible = take_all_left > 0
+	_rogue_take_all_btn.disabled = false
+	_rogue_take_all_btn.text = "看视频·全都要!"
+
+func style_reroll_btn(free_left: int, ad_left: int) -> void:
+	if _rogue_reroll_btn == null:
+		return
+	var bg := Color(0.18, 0.72, 0.32)
+	var border := Color(0.10, 0.46, 0.18)
+	if free_left > 0:
+		_rogue_reroll_btn.disabled = false
+		_rogue_reroll_btn.text = "免费刷新 (%d)" % free_left
+	elif ad_left > 0:
+		_rogue_reroll_btn.disabled = false
+		_rogue_reroll_btn.text = "看视频刷新 (%d)" % ad_left
+		bg = Color(0.95, 0.56, 0.12)
+		border = Color(0.62, 0.30, 0.04)
+	else:
+		_rogue_reroll_btn.disabled = true
+		_rogue_reroll_btn.text = "本局刷新已用完"
+		bg = Color(0.62, 0.62, 0.64)
+		border = Color(0.42, 0.42, 0.44)
+	var n := StyleBoxFlat.new()
+	n.bg_color = bg
+	n.border_color = border
+	n.border_width_left = 3
+	n.border_width_right = 3
+	n.border_width_top = 3
+	n.border_width_bottom = 5
+	n.set_corner_radius_all(22)
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = bg.lightened(0.08)
+	var p := n.duplicate() as StyleBoxFlat
+	p.bg_color = bg.darkened(0.08)
+	p.border_width_bottom = 3
+	_rogue_reroll_btn.add_theme_stylebox_override("normal", n)
+	_rogue_reroll_btn.add_theme_stylebox_override("hover", h)
+	_rogue_reroll_btn.add_theme_stylebox_override("pressed", p)
+	_rogue_reroll_btn.add_theme_stylebox_override("disabled", n)
+
+func show_roguelite_choices(_run_lv: int, choices: Array[Dictionary], free_rerolls: int = 1, ad_rerolls: int = 3, take_all_left: int = 1) -> void:
+	if _rogue_overlay == null:
+		return
+	_rogue_title_lbl.text = "升级奖励"
+	style_reroll_btn(free_rerolls, ad_rerolls)
+	style_take_all_btn(take_all_left)
+	for ch in _rogue_cards_box.get_children():
+		ch.queue_free()
+
+	for item in choices:
+		var uid: String = String(item.get("id", "blade"))
+		var title_s: String = String(item.get("title", "强化"))
+		var desc_s: String = String(item.get("desc", ""))
+		var ic_key: String = String(item.get("icon", "blade"))
+		var tag_s: String = String(item.get("tag", "永久技能"))
+		var is_timed: bool = bool(item.get("is_timed", false))
+		var is_new: bool = bool(item.get("is_new", true))
+		var next_lv: int = int(item.get("next_lv", 1))
+		var rarity: String = String(item.get("rarity", "common"))
+		var accent: Color = item.get("accent", Color(0.24, 0.72, 0.32))
+
+		# 4-tier Rarity visual palette (普通 / 稀有 / 史诗 / ★传说)
+		var rar_text := "普通"
+		var rar_col := Color(0.22, 0.68, 0.36)
+		var card_bg := Color(0.97, 0.94, 0.85)
+		var border_col := rar_col
+		var sh_col := Color(0.0, 0.0, 0.0, 0.38)
+		var sh_sz := 10
+		match rarity:
+			"rare":
+				rar_text = "稀有"
+				rar_col = Color(0.16, 0.56, 0.98)
+				card_bg = Color(0.91, 0.96, 1.0)
+				border_col = rar_col
+				sh_col = Color(0.10, 0.42, 0.92, 0.35)
+			"epic":
+				rar_text = "史诗"
+				rar_col = Color(0.64, 0.28, 0.98)
+				card_bg = Color(0.95, 0.91, 1.0)
+				border_col = rar_col
+				sh_col = Color(0.54, 0.20, 0.95, 0.45)
+				sh_sz = 13
+			"legendary":
+				rar_text = "★传说"
+				rar_col = Color(0.95, 0.64, 0.04)
+				card_bg = Color(1.0, 0.96, 0.80)
+				border_col = Color(0.98, 0.74, 0.08)
+				sh_col = Color(1.0, 0.78, 0.14, 0.62)
+				sh_sz = 16
+
+		var card_btn := Button.new()
+		card_btn.focus_mode = Control.FOCUS_NONE
+		card_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		card_btn.custom_minimum_size = Vector2(134.0, 274.0)
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = card_bg
+		csb.border_color = border_col
+		csb.border_width_left = 4 if rarity == "legendary" else 3
+		csb.border_width_right = 4 if rarity == "legendary" else 3
+		csb.border_width_top = 4 if rarity == "legendary" else 3
+		csb.border_width_bottom = 7 if rarity == "legendary" else 6
+		csb.set_corner_radius_all(18)
+		csb.shadow_color = sh_col
+		csb.shadow_size = sh_sz
+		var ch_sb := csb.duplicate() as StyleBoxFlat
+		ch_sb.bg_color = card_bg.lightened(0.05)
+		var cp_sb := csb.duplicate() as StyleBoxFlat
+		cp_sb.border_width_bottom = 3
+		card_btn.add_theme_stylebox_override("normal", csb)
+		card_btn.add_theme_stylebox_override("hover", ch_sb)
+		card_btn.add_theme_stylebox_override("pressed", cp_sb)
+
+		# Inner vertical stack: Rarity Strip -> Title -> Icon Medallion -> Level/Time Tag -> Description Box
+		var col := VBoxContainer.new()
+		col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		col.offset_left = 7.0
+		col.offset_right = -7.0
+		col.offset_top = 7.0
+		col.offset_bottom = -9.0
+		col.add_theme_constant_override("separation", 5)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_btn.add_child(col)
+
+		# 0. Top Rarity Pill Centered at Crown of Card (普通 / 稀有 / 史诗 / ★传说)
+		var rar_row := HBoxContainer.new()
+		rar_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		rar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(rar_row)
+
+		var rar_panel := PanelContainer.new()
+		rar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var rsb := StyleBoxFlat.new()
+		rsb.bg_color = rar_col
+		rsb.set_corner_radius_all(8)
+		rsb.content_margin_left = 8
+		rsb.content_margin_right = 8
+		rsb.content_margin_top = 1
+		rsb.content_margin_bottom = 1
+		rar_panel.add_theme_stylebox_override("panel", rsb)
+		var rar_lbl := _make_label(rar_text, 11, Color(1.0, 0.99, 0.94), HORIZONTAL_ALIGNMENT_CENTER, true)
+		rar_lbl.add_theme_constant_override("outline_size", 0)
+		rar_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rar_panel.add_child(rar_lbl)
+		rar_row.add_child(rar_panel)
+
+		# 1. Skill Name Header
+		var tl := _make_label(title_s, 18, Color(0.46, 0.22, 0.02) if rarity == "legendary" else Color(0.24, 0.12, 0.02), HORIZONTAL_ALIGNMENT_CENTER, true)
+		tl.add_theme_color_override("font_outline_color", Color(1.0, 0.99, 0.92))
+		tl.add_theme_constant_override("outline_size", 3)
+		tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(tl)
+
+		# 2. Center Glossy Circular Icon Medallion (with top-left "新" or "限时" corner badge!)
+		var icon_stage := Control.new()
+		icon_stage.custom_minimum_size = Vector2(120.0, 78.0)
+		icon_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(icon_stage)
+
+		var medal := PanelContainer.new()
+		medal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		medal.set_anchors_preset(Control.PRESET_CENTER)
+		medal.offset_left = -35.0
+		medal.offset_right = 35.0
+		medal.offset_top = -35.0
+		medal.offset_bottom = 35.0
+		var msb := StyleBoxFlat.new()
+		msb.bg_color = Color(0.20, 0.14, 0.04) if rarity == "legendary" else (Color(0.14, 0.20, 0.28) if is_timed else Color(0.99, 0.97, 0.90))
+		msb.border_color = border_col if rarity == "legendary" or rarity == "epic" else Color(0.24, 0.12, 0.04)
+		msb.set_border_width_all(4)
+		msb.set_corner_radius_all(35)
+		msb.content_margin_left = 7
+		msb.content_margin_right = 7
+		msb.content_margin_top = 7
+		msb.content_margin_bottom = 7
+		medal.add_theme_stylebox_override("panel", msb)
+		icon_stage.add_child(medal)
+
+		var ic := TextureRect.new()
+		ic.texture = _rogue_icon_cache.get(ic_key, _tex_coin)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		medal.add_child(ic)
+
+		# Corner "新" badge for brand-new permanent skills, or "限时" for timed!
+		if is_new and not is_timed:
+			var new_lbl := _make_label("新", 15, Color(0.18, 0.78, 0.34), HORIZONTAL_ALIGNMENT_LEFT, true)
+			new_lbl.add_theme_color_override("font_outline_color", Color(1.0, 1.0, 1.0))
+			new_lbl.add_theme_constant_override("outline_size", 4)
+			new_lbl.position = Vector2(2.0, -2.0)
+			new_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon_stage.add_child(new_lbl)
+		elif is_timed:
+			var t_lbl := _make_label("限时", 12, rar_col, HORIZONTAL_ALIGNMENT_LEFT, true)
+			t_lbl.add_theme_color_override("font_outline_color", Color(1.0, 1.0, 1.0))
+			t_lbl.add_theme_constant_override("outline_size", 3)
+			t_lbl.position = Vector2(1.0, -1.0)
+			t_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			icon_stage.add_child(t_lbl)
+
+		# 3. Sub-Icon Level / Duration Pill (e.g., "等级2 ↑" / "永久技能" / "限时 5秒")
+		var pill_row := HBoxContainer.new()
+		pill_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(pill_row)
+
+		var tag_panel := PanelContainer.new()
+		tag_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var tsb := StyleBoxFlat.new()
+		var is_upgrade_lv := (not is_timed and next_lv >= 2)
+		tsb.bg_color = Color(0.95, 0.62, 0.08) if is_upgrade_lv else rar_col
+		tsb.set_corner_radius_all(10)
+		tsb.content_margin_left = 8
+		tsb.content_margin_right = 8
+		tsb.content_margin_top = 2
+		tsb.content_margin_bottom = 2
+		tag_panel.add_theme_stylebox_override("panel", tsb)
+		var tag_lbl := _make_label(tag_s, 12, Color(1.0, 0.99, 0.94), HORIZONTAL_ALIGNMENT_CENTER, true)
+		tag_lbl.add_theme_constant_override("outline_size", 0)
+		tag_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tag_panel.add_child(tag_lbl)
+		pill_row.add_child(tag_panel)
+
+		# 4. Lower Clean Description Box (centered beneath icon!)
+		var desc_panel := PanelContainer.new()
+		desc_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		desc_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dsb := StyleBoxFlat.new()
+		dsb.bg_color = Color(1.0, 0.99, 0.95, 0.96)
+		dsb.set_corner_radius_all(12)
+		dsb.content_margin_left = 5
+		dsb.content_margin_right = 5
+		dsb.content_margin_top = 5
+		dsb.content_margin_bottom = 5
+		desc_panel.add_theme_stylebox_override("panel", dsb)
+		col.add_child(desc_panel)
+
+		var dl := _make_label(desc_s, 13, Color(0.32, 0.20, 0.08), HORIZONTAL_ALIGNMENT_CENTER, true)
+		dl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		dl.add_theme_constant_override("outline_size", 0)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		desc_panel.add_child(dl)
+
+		card_btn.pressed.connect(func() -> void: roguelite_choice_picked.emit(uid))
+		_rogue_cards_box.add_child(card_btn)
+
+	_rogue_overlay.visible = true
+	if joystick != null:
+		joystick.enabled = false
+
+func update_active_skills(items: Array[Dictionary]) -> void:
+	if _skill_rack != null:
+		_skill_rack.set_skills(items)
+
+func hide_roguelite_choices() -> void:
+	if _rogue_overlay != null:
+		_rogue_overlay.visible = false
+	if _extend_overlay != null:
+		_extend_overlay.visible = false
+	if joystick != null:
+		joystick.enabled = _top_hud.visible and (_pause_overlay == null or not _pause_overlay.visible)
+
 func set_playing_ui_visible(vis: bool) -> void:
 	_top_hud.visible = vis
-	_minimap.visible = vis
+	if _minimap != null:
+		_minimap.visible = false
+	if _skill_rack != null:
+		_skill_rack.visible = vis
 	_hint_panel.visible = vis
+	if _pause_btn != null:
+		_pause_btn.visible = vis
 	joystick.enabled = vis
 	_update_sound_btn_pos(vis)
 	if not vis:
@@ -560,6 +1244,12 @@ func set_playing_ui_visible(vis: bool) -> void:
 		_shield_pill.visible = false
 		_whirlwind_pill.visible = false
 		_status_pill.visible = false
+
+func set_pause_overlay_visible(vis: bool) -> void:
+	if _pause_overlay != null:
+		_pause_overlay.visible = vis
+	if joystick != null:
+		joystick.enabled = not vis and _top_hud.visible
 
 func update_wallet_ui(coins: int, has_affordable: bool) -> void:
 	if _title_coin_lbl != null:
@@ -571,11 +1261,16 @@ func update_wallet_ui(coins: int, has_affordable: bool) -> void:
 		_go_garage_btn.show_red_dot = has_affordable
 		_go_garage_btn.queue_redraw()
 
+func set_signin_red_dot(can_claim: bool) -> void:
+	if _title_signin_btn != null:
+		_title_signin_btn.show_red_dot = can_claim
+		_title_signin_btn.queue_redraw()
+
 func show_title(best_score: int, coins: int = 0, has_affordable: bool = false) -> void:
 	if _title_fade_tween != null and _title_fade_tween.is_valid():
 		_title_fade_tween.kill()
 	_title_best_badge.set_score(best_score)
-	_title_best_badge.visible = best_score > 0
+	_title_best_badge.visible = false
 	update_wallet_ui(coins, has_affordable)
 	_title_overlay.modulate.a = 1.0
 	_title_overlay.visible = true
@@ -583,9 +1278,22 @@ func show_title(best_score: int, coins: int = 0, has_affordable: bool = false) -
 		_title_start_btn.play_appear()
 	if garage != null:
 		garage.visible = false
+	if social != null:
+		social.hide_all()
+	if _pause_overlay != null:
+		_pause_overlay.visible = false
+	if _rogue_overlay != null:
+		_rogue_overlay.visible = false
+	if _extend_overlay != null:
+		_extend_overlay.visible = false
+	if _pause_btn != null:
+		_pause_btn.visible = false
 	_gameover_overlay.visible = false
 	_top_hud.visible = false
 	_minimap.visible = false
+	if _skill_rack != null:
+		_skill_rack.visible = false
+		_skill_rack.set_skills([])
 	_hint_panel.visible = false
 	_fever_pill.visible = false
 	_boost_pill.visible = false
@@ -605,8 +1313,17 @@ func show_playing(from_home_drag: bool = false) -> void:
 	_gameover_overlay.visible = false
 	if garage != null:
 		garage.visible = false
+	if social != null:
+		social.hide_all()
+	if _pause_overlay != null:
+		_pause_overlay.visible = false
 	_top_hud.visible = true
-	_minimap.visible = true
+	if _minimap != null:
+		_minimap.visible = false
+	if _skill_rack != null:
+		_skill_rack.visible = true
+	if _pause_btn != null:
+		_pause_btn.visible = true
 	_hint_panel.visible = not from_home_drag
 	_update_sound_btn_pos(true)
 	joystick.show_idle_ring = not from_home_drag
@@ -614,12 +1331,27 @@ func show_playing(from_home_drag: bool = false) -> void:
 		joystick.has_moved_once = false
 	joystick.enabled = true
 
-func show_gameover(score: int, area_ratio: float, sq_m: float, special_cells: int, flowers_count: int, best_score: int, is_new_record: bool, earned_coins: int = 0, yards_cleared: int = 0, total_coins: int = 0, has_affordable: bool = false) -> void:
+func show_gameover(score: int, area_ratio: float, sq_m: float, special_cells: int, flowers_count: int, best_score: int, is_new_record: bool, earned_coins: int = 0, yards_cleared: int = 0, total_coins: int = 0, has_affordable: bool = false, is_victory: bool = false, stage_level: int = 1, has_next_level: bool = false, time_left_bonus: float = 0.0, is_infinite_mode: bool = false, build_title: String = "", build_skills: Array[Dictionary] = []) -> void:
 	set_playing_ui_visible(false)
+	if _rogue_overlay != null:
+		_rogue_overlay.visible = false
+	if _extend_overlay != null:
+		_extend_overlay.visible = false
 	_title_overlay.visible = false
 	_gameover_overlay.visible = true
-	_go_card.set_results(score, area_ratio, sq_m, special_cells, flowers_count, best_score, is_new_record, yards_cleared, earned_coins)
+	_go_card.icon_cache = _rogue_icon_cache
+	_go_card.set_results(score, area_ratio, sq_m, special_cells, flowers_count, best_score, is_new_record, yards_cleared, earned_coins, is_victory, stage_level, time_left_bonus, is_infinite_mode, build_title, build_skills)
 	update_wallet_ui(total_coins, has_affordable)
+	if _go_retry_btn != null:
+		if is_infinite_mode:
+			_go_retry_btn.text = "再来一局"
+		elif is_victory and has_next_level:
+			_go_retry_btn.text = "下一关"
+		elif is_victory:
+			_go_retry_btn.text = "再玩一次"
+		else:
+			_go_retry_btn.text = "再试一次"
+		_go_retry_btn.queue_redraw()
 	if _go_double_coins_btn != null:
 		_go_double_coins_btn.visible = earned_coins > 0
 		_go_double_coins_btn.disabled = false
@@ -643,6 +1375,22 @@ func set_ad_buttons_loading(loading: bool) -> void:
 		_go_double_coins_btn.set_loading(loading)
 	if garage != null:
 		garage.set_ad_loading(loading)
+	if social != null:
+		social.set_ad_loading(loading)
+	if _rogue_reroll_btn != null and loading:
+		_rogue_reroll_btn.disabled = true
+		_rogue_reroll_btn.text = "加载视频..."
+	if _rogue_take_all_btn != null and loading and _rogue_take_all_btn.visible:
+		_rogue_take_all_btn.disabled = true
+		_rogue_take_all_btn.text = "加载视频..."
+	if _extend_ad_btn != null and loading and _extend_overlay != null and _extend_overlay.visible:
+		_extend_ad_btn.disabled = true
+		_extend_ad_btn.text = "加载视频..."
+
+func set_double_coins_unlock_hint(hint: String) -> void:
+	if _go_double_coins_btn != null and not _go_double_coins_btn.disabled:
+		_go_double_coins_btn.text = hint if hint != "" else "看视频 · 金币×2"
+		_go_double_coins_btn.queue_redraw()
 
 func show_toast(msg: String, is_positive: bool = false) -> void:
 	if _toast_banner != null:
@@ -660,9 +1408,11 @@ func update_hud(
 	shield_time: float = 0.0,
 	shield_max: float = 4.0,
 	whirlwind_time: float = 0.0,
-	whirlwind_max: float = 4.0
+	whirlwind_max: float = 4.0,
+	whirlwind_label: String = "旋风",
+	custom_left_text: String = ""
 ) -> void:
-	_top_hud.set_values(area_ratio, time_left, score, fever_time > 0.0)
+	_top_hud.set_values(area_ratio, time_left, score, fever_time > 0.0, custom_left_text)
 
 	if fever_time > 0.0:
 		_fever_pill.visible = true
@@ -684,7 +1434,7 @@ func update_hud(
 
 	if whirlwind_time > 0.0:
 		_whirlwind_pill.visible = true
-		_whirlwind_pill.set_progress("旋风 %.1fs" % whirlwind_time, clampf(whirlwind_time / maxf(whirlwind_max, 0.1), 0.0, 1.0))
+		_whirlwind_pill.set_progress("%s %.1fs" % [whirlwind_label, whirlwind_time], clampf(whirlwind_time / maxf(whirlwind_max, 0.1), 0.0, 1.0))
 	else:
 		_whirlwind_pill.visible = false
 
@@ -749,11 +1499,13 @@ class TopHudWidget extends Control:
 	var _last_drawn_area_milli: int = -1
 	var _last_drawn_score: int = -1
 	var _last_drawn_fever: bool = false
+	var _custom_left_text: String = ""
+	var _last_drawn_custom_left: String = ""
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func set_values(area_ratio: float, time_left: float, score: int, fever_active: bool) -> void:
+	func set_values(area_ratio: float, time_left: float, score: int, fever_active: bool, custom_left_text: String = "") -> void:
 		if score > _last_score:
 			_score_pop = 1.0
 		_last_score = score
@@ -761,13 +1513,15 @@ class TopHudWidget extends Control:
 		_time_left = maxf(time_left, 0.0)
 		_score = score
 		_fever = fever_active
+		_custom_left_text = custom_left_text
 		var secs := int(ceil(_time_left))
 		var area_milli := int(round(_area * 1000.0))
-		if secs != _last_drawn_secs or area_milli != _last_drawn_area_milli or _score != _last_drawn_score or _fever != _last_drawn_fever:
+		if secs != _last_drawn_secs or area_milli != _last_drawn_area_milli or _score != _last_drawn_score or _fever != _last_drawn_fever or _custom_left_text != _last_drawn_custom_left:
 			_last_drawn_secs = secs
 			_last_drawn_area_milli = area_milli
 			_last_drawn_score = _score
 			_last_drawn_fever = _fever
+			_last_drawn_custom_left = _custom_left_text
 			queue_redraw()
 
 	func _process(delta: float) -> void:
@@ -801,7 +1555,7 @@ class TopHudWidget extends Control:
 		_draw_glossy_pill(left_rect, Color(0.99, 0.97, 0.87, 0.95), Color(0.28, 0.56, 0.14), Color(0.22, 0.44, 0.10))
 		if tex_grass != null:
 			draw_texture_rect(tex_grass, Rect2(left_rect.position.x + 8.0, left_rect.position.y + 4.0, 32.0, 32.0), false)
-		var area_str := "%.1f%%" % (_area * 100.0)
+		var area_str := _custom_left_text if _custom_left_text != "" else ("%.1f%%" % (_area * 100.0))
 		_draw_outlined_text(font, area_str, Vector2(left_rect.position.x + 38.0, left_rect.position.y + 29.0), left_rect.size.x - 46.0, 22, Color(0.18, 0.46, 0.12), Color(1.0, 0.99, 0.92, 0.85))
 		# Slim progress bar inside lower rim of left pill (turns golden when nearing 100% clear!)
 		var bar_r := Rect2(left_rect.position.x + 14.0, left_rect.end.y - 10.5, left_rect.size.x - 28.0, 6.0)
@@ -936,6 +1690,7 @@ class BuffPillWidget extends Control:
 	var _icon_tex: Texture2D = null
 	var _text: String = ""
 	var _ratio: float = 1.0
+	var _last_ratio_step: int = -1
 
 	func setup_style(st: Style, font: Font, icon_tex: Texture2D = null) -> void:
 		_style = st
@@ -945,13 +1700,14 @@ class BuffPillWidget extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func set_progress(txt: String, ratio: float) -> void:
+		var clamped := clampf(ratio, 0.0, 1.0)
+		var step := int(round(clamped * 60.0))
+		if txt == _text and step == _last_ratio_step:
+			return
 		_text = txt
-		_ratio = clampf(ratio, 0.0, 1.0)
+		_ratio = clamped
+		_last_ratio_step = step
 		queue_redraw()
-
-	func _process(_delta: float) -> void:
-		if is_visible_in_tree():
-			queue_redraw()
 
 	func _draw() -> void:
 		var w := size.x
@@ -1051,6 +1807,8 @@ class StatusComicPill extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func set_status(code: String) -> void:
+		if code == _code:
+			return
 		_code = code
 		queue_redraw()
 
@@ -1135,6 +1893,7 @@ class GameOverCardWidget extends Control:
 	var tex_flower: Texture2D = null
 	var tex_crown: Texture2D = null
 	var tex_coin: Texture2D = null
+	var icon_cache: Dictionary = {}
 
 	var _score: int = 0
 	var _area_ratio: float = 0.0
@@ -1145,7 +1904,17 @@ class GameOverCardWidget extends Control:
 	var _is_new_record: bool = false
 	var _yards_cleared: int = 0
 	var _earned_coins: int = 0
+	var _is_victory: bool = false
+	var _is_infinite_mode: bool = false
+	var _stage_level: int = 1
 	var _stars: int = 2
+	var _build_title: String = ""
+	var _build_skills: Array[Dictionary] = []
+	var _rank_label: String = "B"
+	var _rank_bg: Color = Color(0.24, 0.72, 0.36)
+	var _rank_rim: Color = Color(0.12, 0.44, 0.20)
+	var _rank_impacted: bool = false
+	var _rank_ring_t: float = -1.0
 
 	var _anim_elapsed: float = 0.0
 	var _star_impacted: Array[bool] = [false, false, false]
@@ -1156,7 +1925,7 @@ class GameOverCardWidget extends Control:
 		_earned_coins = val
 		queue_redraw()
 
-	func set_results(score: int, area_ratio: float, sq_m: float, special_cells: int, flowers_count: int, best_score: int, is_new_record: bool, yards_cleared: int = 0, earned_coins: int = 0) -> void:
+	func set_results(score: int, area_ratio: float, sq_m: float, special_cells: int, flowers_count: int, best_score: int, is_new_record: bool, yards_cleared: int = 0, earned_coins: int = 0, is_victory: bool = false, stage_level: int = 1, time_left_bonus: float = 0.0, is_infinite_mode: bool = false, build_title: String = "", build_skills: Array[Dictionary] = []) -> void:
 		_score = score
 		_area_ratio = area_ratio
 		_sq_m = sq_m
@@ -1166,15 +1935,46 @@ class GameOverCardWidget extends Control:
 		_is_new_record = is_new_record
 		_yards_cleared = yards_cleared
 		_earned_coins = earned_coins
+		_is_victory = is_victory
+		_is_infinite_mode = is_infinite_mode
+		_stage_level = stage_level
+		_build_title = build_title
+		_build_skills = build_skills.duplicate()
 		_anim_elapsed = 0.0
 		_star_impacted = [false, false, false]
 		_star_ring_t = [-1.0, -1.0, -1.0]
+		_rank_impacted = false
+		_rank_ring_t = -1.0
 		_sparkles.clear()
 
+		# Compute Roguelite Rank Stamp (B / A / S / SS / SSS)
+		if score >= 80000:
+			_rank_label = "SSS"
+			_rank_bg = Color(0.98, 0.26, 0.34)
+			_rank_rim = Color(1.0, 0.84, 0.14)
+		elif score >= 45000:
+			_rank_label = "SS"
+			_rank_bg = Color(0.98, 0.58, 0.08)
+			_rank_rim = Color(1.0, 0.90, 0.24)
+		elif score >= 20000:
+			_rank_label = "S"
+			_rank_bg = Color(0.62, 0.26, 0.96)
+			_rank_rim = Color(0.92, 0.72, 1.0)
+		elif score >= 8000:
+			_rank_label = "A"
+			_rank_bg = Color(0.16, 0.58, 0.98)
+			_rank_rim = Color(0.68, 0.90, 1.0)
+		else:
+			_rank_label = "B"
+			_rank_bg = Color(0.24, 0.72, 0.36)
+			_rank_rim = Color(0.74, 0.98, 0.62)
+
 		var pct := area_ratio * 100.0
-		if _yards_cleared >= 2 or score >= 5200:
-			_stars = 3
-		elif _yards_cleared >= 1 or pct >= 70.0 or score >= 2600:
+		if _is_infinite_mode:
+			_stars = 3 if score >= 20000 else (2 if score >= 8000 else 1)
+		elif _is_victory:
+			_stars = 3 if time_left_bonus >= 15.0 else 2
+		elif pct >= 70.0:
 			_stars = 2
 		else:
 			_stars = 1
@@ -1186,24 +1986,33 @@ class GameOverCardWidget extends Control:
 		_anim_elapsed += delta
 
 		var cx := size.x * 0.5
-		var star_y := size.y * 0.255
-		var star_offsets: Array[Vector2] = [Vector2(-92.0, 12.0), Vector2(0.0, -10.0), Vector2(92.0, 12.0)]
+		if _is_infinite_mode:
+			if not _rank_impacted and _anim_elapsed >= 0.36:
+				_rank_impacted = true
+				_rank_ring_t = 0.0
+				star_landed.emit(2 if _rank_label in ["S", "SS", "SSS"] else 1)
+				_spawn_star_burst(Vector2(size.x * 0.23, size.y * 0.24), 22 if _rank_label in ["SS", "SSS"] else 15)
+			if _rank_ring_t >= 0.0:
+				_rank_ring_t += delta * 2.2
+				if _rank_ring_t >= 1.0:
+					_rank_ring_t = -1.0
+		else:
+			var star_y := size.y * 0.255
+			var star_offsets: Array[Vector2] = [Vector2(-92.0, 12.0), Vector2(0.0, -10.0), Vector2(92.0, 12.0)]
+			for i in range(_stars):
+				var start_delay := 0.22 + float(i) * 0.36
+				var impact_time := start_delay + 0.16
+				if not _star_impacted[i] and _anim_elapsed >= impact_time:
+					_star_impacted[i] = true
+					_star_ring_t[i] = 0.0
+					star_landed.emit(i)
+					_spawn_star_burst(Vector2(cx, star_y) + star_offsets[i], 14 if i < 2 else 20)
 
-		# Trigger sequential star landing impacts & sparkle bursts!
-		for i in range(_stars):
-			var start_delay := 0.22 + float(i) * 0.36
-			var impact_time := start_delay + 0.16
-			if not _star_impacted[i] and _anim_elapsed >= impact_time:
-				_star_impacted[i] = true
-				_star_ring_t[i] = 0.0
-				star_landed.emit(i)
-				_spawn_star_burst(Vector2(cx, star_y) + star_offsets[i], 14 if i < 2 else 20)
-
-		for i in range(3):
-			if _star_ring_t[i] >= 0.0:
-				_star_ring_t[i] += delta * 2.4
-				if _star_ring_t[i] >= 1.0:
-					_star_ring_t[i] = -1.0
+			for i in range(3):
+				if _star_ring_t[i] >= 0.0:
+					_star_ring_t[i] += delta * 2.4
+					if _star_ring_t[i] >= 1.0:
+						_star_ring_t[i] = -1.0
 
 		var idx := _sparkles.size() - 1
 		while idx >= 0:
@@ -1278,71 +2087,181 @@ class GameOverCardWidget extends Control:
 		_draw_rounded_rect(Rect2(rib_r.position.x + 10.0, rib_r.position.y + 4.0, rib_w - 20.0, rib_h * 0.34), 12.0, Color(1.0, 0.96, 0.72, 0.55))
 		_draw_rounded_rect_outline(rib_r, 30.0, Color(0.38, 0.18, 0.03), 3.4)
 
-		if harvest_title_tex != null:
-			var tsz := harvest_title_tex.get_size()
-			var max_tw := rib_w * 0.78
-			var max_th := rib_h * 0.68
-			var sc := minf(max_tw / maxf(tsz.x, 1.0), max_th / maxf(tsz.y, 1.0))
-			var tw := tsz.x * sc
-			var th := tsz.y * sc
-			var tx := cx - tw * 0.5
-			var ty := rib_r.position.y + (rib_h - th) * 0.5
-			draw_texture_rect(harvest_title_tex, Rect2(tx, ty + 2.0, tw, th), false, Color(1.0, 0.96, 0.64, 0.35))
-			draw_texture_rect(harvest_title_tex, Rect2(tx, ty, tw, th), false, Color.WHITE)
-		else:
-			draw_string(font, Vector2(rib_r.position.x, rib_r.position.y + 41.0), "割草大丰收", HORIZONTAL_ALIGNMENT_CENTER, rib_w, 30, Color(0.28, 0.13, 0.02))
+		var rib_txt := "割草大丰收" if _is_infinite_mode else (("第%d关 通关!" % _stage_level) if _is_victory else "差一点过关")
+		draw_string_outline(font, Vector2(rib_r.position.x, rib_r.position.y + 42.0), rib_txt, HORIZONTAL_ALIGNMENT_CENTER, rib_w, 30, 5, Color(1.0, 0.96, 0.74, 0.7))
+		draw_string(font, Vector2(rib_r.position.x, rib_r.position.y + 42.0), rib_txt, HORIZONTAL_ALIGNMENT_CENTER, rib_w, 30, Color(0.28, 0.13, 0.02))
 
-		# 5. Three Big AI Cartoon Stars with Sequential Slam-In Rating Animation!
-		var star_y := h * 0.255
-		var star_offsets: Array[Vector2] = [Vector2(-92.0, 12.0), Vector2(0.0, -10.0), Vector2(92.0, 12.0)]
-		var star_sizes: Array[float] = [84.0, 108.0, 84.0]
-		var star_tilts: Array[float] = [-0.15, 0.0, 0.15]
+		# 5 & 6. Infinite Roguelite Rating (Rank Stamp + Score + Build Title + Acquired Skill Wall!) vs Classic Stars
+		var count_t := ease(clampf(_anim_elapsed / 0.85, 0.0, 1.0), 0.3)
+		var shown_score := int(round(float(_score) * count_t))
+		var score_str := "%d" % shown_score
 
-		for i in range(3):
-			var sc_pos: Vector2 = Vector2(cx, star_y) + star_offsets[i]
-			var base_sz: float = star_sizes[i]
-			var tilt: float = star_tilts[i]
+		if _is_infinite_mode:
+			# --- A. Bold Slam-In Rank Medallion (B / A / S / SS / SSS) on Left ---
+			var rank_c := Vector2(w * 0.23, h * 0.24)
+			var base_r := 46.0
+			if _rank_ring_t >= 0.0:
+				var ring_r := base_r * (0.7 + 0.95 * ease(_rank_ring_t, 0.35))
+				var ring_a := clampf(1.0 - _rank_ring_t, 0.0, 1.0)
+				draw_arc(rank_c, ring_r, 0.0, TAU, 36, Color(_rank_rim.r, _rank_rim.g, _rank_rim.b, ring_a * 0.90), 5.0 * ring_a, true)
 
-			if star_empty_tex != null:
-				draw_set_transform(sc_pos, tilt, Vector2.ONE)
-				draw_texture_rect(star_empty_tex, Rect2(-base_sz * 0.5, -base_sz * 0.5, base_sz, base_sz), false, Color.WHITE)
+			var r_lt := _anim_elapsed - 0.18
+			if r_lt > 0.0:
+				var r_scale := 1.0
+				var r_rot := -0.08
+				if r_lt < 0.18:
+					var p := r_lt / 0.18
+					r_scale = lerpf(2.35, 0.86, p * p)
+					r_rot = lerpf(-0.36, -0.04, p)
+				elif r_lt < 0.34:
+					var p := (r_lt - 0.18) / 0.16
+					r_scale = lerpf(0.86, 1.12, ease(p, 0.4))
+					r_rot = lerpf(-0.04, -0.09, p)
+				elif r_lt < 0.48:
+					var p := (r_lt - 0.34) / 0.14
+					r_scale = lerpf(1.12, 1.0, p)
+					r_rot = lerpf(-0.09, -0.07, p)
+				else:
+					r_scale = 1.0 + 0.028 * sin(t * 4.2)
+					r_rot = -0.07 + 0.02 * sin(t * 2.8)
+
+				draw_set_transform(rank_c, r_rot, Vector2(r_scale, r_scale))
+				# Warm drop shadow + outer metallic rim + glossy inner emblem
+				draw_circle(Vector2(0.0, 5.0), base_r + 4.0, Color(0.24, 0.12, 0.02, 0.28))
+				draw_circle(Vector2.ZERO, base_r + 5.0, Color(0.28, 0.14, 0.04))
+				draw_circle(Vector2.ZERO, base_r + 1.5, _rank_rim)
+				draw_circle(Vector2.ZERO, base_r - 5.5, _rank_bg)
+				draw_arc(Vector2.ZERO, base_r - 1.5, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, 0.42), 2.0, true)
+				draw_circle(Vector2(-10.0, -16.0), 11.0, Color(1.0, 1.0, 1.0, 0.24))
+				var rk_fs := 32 if _rank_label.length() >= 3 else (38 if _rank_label.length() == 2 else 46)
+				draw_string_outline(font, Vector2(-base_r, rk_fs * 0.36), _rank_label, HORIZONTAL_ALIGNMENT_CENTER, base_r * 2.0, rk_fs, 6, Color(0.24, 0.08, 0.02))
+				draw_string(font, Vector2(-base_r, rk_fs * 0.36), _rank_label, HORIZONTAL_ALIGNMENT_CENTER, base_r * 2.0, rk_fs, Color(1.0, 0.99, 0.92))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-			if _star_ring_t[i] >= 0.0:
-				var rt: float = _star_ring_t[i]
-				var ring_r := base_sz * (0.35 + 0.55 * ease(rt, 0.35))
-				var ring_a := clampf(1.0 - rt, 0.0, 1.0)
-				draw_arc(sc_pos, ring_r, 0.0, TAU, 32, Color(1.0, 0.86, 0.20, ring_a * 0.85), 4.5 * ring_a, true)
+			# --- B. Right Column: Big Score + NEW! Badge + Build Archetype Pill ---
+			var right_x := w * 0.39
+			var right_w := w * 0.56
+			var score_y := h * 0.245
+			var sc_fs := 48 if score_str.length() <= 5 else (42 if score_str.length() == 6 else 36)
+			draw_string(font, Vector2(right_x, score_y + 3.0), score_str, HORIZONTAL_ALIGNMENT_CENTER, right_w, sc_fs, Color(0.42, 0.18, 0.02, 0.22))
+			draw_string(font, Vector2(right_x, score_y), score_str, HORIZONTAL_ALIGNMENT_CENTER, right_w, sc_fs, Color(0.96, 0.46, 0.04))
 
-			if i < _stars and star_gold_tex != null:
-				var delay := 0.22 + float(i) * 0.36
-				var lt := _anim_elapsed - delay
-				if lt > 0.0:
-					var star_scale := 1.0
-					var star_alpha := 1.0
-					var extra_rot := 0.0
-					if lt < 0.16:
-						var p := lt / 0.16
-						star_scale = lerpf(2.45, 0.85, p * p)
-						star_alpha = clampf(p * 2.5, 0.0, 1.0)
-						extra_rot = lerpf(-0.42, 0.06, p)
-					elif lt < 0.30:
-						var p := (lt - 0.16) / 0.14
-						star_scale = lerpf(0.85, 1.14, ease(p, 0.4))
-						extra_rot = lerpf(0.06, -0.03, p)
-					elif lt < 0.44:
-						var p := (lt - 0.30) / 0.14
-						star_scale = lerpf(1.14, 1.0, p)
-						extra_rot = lerpf(-0.03, 0.0, p)
-					else:
-						star_scale = 1.0 + 0.025 * sin(t * 3.8 + float(i) * 1.1)
+			# Subtitle: NEW! badge or best score hint
+			if _is_new_record and _anim_elapsed >= 0.55:
+				var np := 1.0 + 0.04 * sin(t * 7.0)
+				var nr_w := 98.0 * np
+				var nr_r := Rect2(right_x + (right_w - nr_w) * 0.5, score_y + 10.0, nr_w, 24.0)
+				_draw_rounded_rect(nr_r, 12.0, Color(1.0, 0.34, 0.30))
+				_draw_rounded_rect_outline(nr_r, 12.0, Color(0.48, 0.10, 0.08), 2.0)
+				draw_string(font, Vector2(nr_r.position.x, nr_r.position.y + 17.5), "刷新纪录!", HORIZONTAL_ALIGNMENT_CENTER, nr_w, 14, Color(1.0, 0.98, 0.86))
+			else:
+				var best_str := "历史最高 %d" % _best_score
+				draw_string(font, Vector2(right_x, score_y + 26.0), best_str, HORIZONTAL_ALIGNMENT_CENTER, right_w, 15, Color(0.56, 0.38, 0.18))
 
-					var draw_sz := base_sz * star_scale
-					draw_set_transform(sc_pos + Vector2(0.0, 4.0), tilt + extra_rot, Vector2.ONE)
-					draw_texture_rect(star_gold_tex, Rect2(-draw_sz * 0.5, -draw_sz * 0.5, draw_sz, draw_sz), false, Color(0.32, 0.18, 0.02, 0.20 * star_alpha))
-					draw_set_transform(sc_pos, tilt + extra_rot, Vector2.ONE)
-					draw_texture_rect(star_gold_tex, Rect2(-draw_sz * 0.5, -draw_sz * 0.5, draw_sz, draw_sz), false, Color(1.0, 1.0, 1.0, star_alpha))
+			# Build Archetype Title Pill centered across full card width
+			var title_str := _build_title if not _build_title.is_empty() else ("【割草新秀 · Lv.%d】" % _stage_level)
+			var bp_w := w - 54.0
+			var bp_r := Rect2(27.0, h * 0.355, bp_w, 34.0)
+			_draw_rounded_rect(bp_r, 17.0, Color(0.96, 0.86, 0.62))
+			_draw_rounded_rect_outline(bp_r, 17.0, Color(0.84, 0.62, 0.24), 2.0)
+			draw_string(font, Vector2(bp_r.position.x, bp_r.position.y + 24.0), title_str, HORIZONTAL_ALIGNMENT_CENTER, bp_w, 18, Color(0.42, 0.18, 0.03))
+
+			# --- C. Acquired Skill Build Wall (Top 6 Skills with Lv.X badges!) ---
+			var wall_r := Rect2(24.0, h * 0.435, w - 48.0, h * 0.18)
+			_draw_rounded_rect(wall_r, 18.0, Color(0.96, 0.90, 0.76))
+			_draw_rounded_rect_outline(wall_r, 18.0, Color(0.88, 0.78, 0.56), 2.0)
+			draw_string(font, Vector2(wall_r.position.x, wall_r.position.y + 20.0), "本局流派技能", HORIZONTAL_ALIGNMENT_CENTER, wall_r.size.x, 14, Color(0.52, 0.34, 0.14))
+
+			if _build_skills.is_empty():
+				draw_string(font, Vector2(wall_r.position.x, wall_r.position.y + wall_r.size.y * 0.66), "割草热身中 · 下局冲刺更高评级!", HORIZONTAL_ALIGNMENT_CENTER, wall_r.size.x, 16, Color(0.62, 0.48, 0.28))
+			else:
+				var shown_n := mini(_build_skills.size(), 6)
+				var slot_sz := 48.0
+				var gap_x := minf(12.0, (wall_r.size.x - 24.0 - float(shown_n) * slot_sz) / float(maxi(shown_n - 1, 1)))
+				var row_w := float(shown_n) * slot_sz + float(maxi(shown_n - 1, 0)) * gap_x
+				var sx0 := wall_r.get_center().x - row_w * 0.5
+				var sy := wall_r.position.y + 28.0
+				for si in range(shown_n):
+					var sk: Dictionary = _build_skills[si]
+					var s_acc: Color = sk.get("accent", Color(0.24, 0.70, 0.36))
+					var s_lv: int = int(sk.get("level", 1))
+					var s_key: String = String(sk.get("icon", "blade"))
+					var sc := Vector2(sx0 + float(si) * (slot_sz + gap_x) + slot_sz * 0.5, sy + slot_sz * 0.5)
+					draw_circle(sc + Vector2(0.0, 2.0), slot_sz * 0.48, Color(0.30, 0.18, 0.06, 0.22))
+					draw_circle(sc, slot_sz * 0.48, s_acc)
+					draw_circle(sc, slot_sz * 0.41, Color(1.0, 0.99, 0.94))
+					var s_tex: Texture2D = icon_cache.get(s_key, null)
+					if s_tex != null:
+						var ic_s := slot_sz * 0.68
+						draw_texture_rect(s_tex, Rect2(sc.x - ic_s * 0.5, sc.y - ic_s * 0.5, ic_s, ic_s), false)
+					# Compact Lv.X badge tucked below circle
+					var lv_r := Rect2(sc.x - 20.0, sc.y + slot_sz * 0.30, 40.0, 17.0)
+					_draw_rounded_rect(lv_r, 8.5, s_acc.darkened(0.12))
+					draw_string(font, Vector2(lv_r.position.x, lv_r.position.y + 13.0), "Lv.%d" % s_lv, HORIZONTAL_ALIGNMENT_CENTER, lv_r.size.x, 11, Color.WHITE)
+		else:
+			# Classic 3-Star Layout (kept for non-infinite compatibility)
+			var star_y := h * 0.255
+			var star_offsets: Array[Vector2] = [Vector2(-92.0, 12.0), Vector2(0.0, -10.0), Vector2(92.0, 12.0)]
+			var star_sizes: Array[float] = [84.0, 108.0, 84.0]
+			var star_tilts: Array[float] = [-0.15, 0.0, 0.15]
+
+			for i in range(3):
+				var sc_pos: Vector2 = Vector2(cx, star_y) + star_offsets[i]
+				var base_sz: float = star_sizes[i]
+				var tilt: float = star_tilts[i]
+
+				if star_empty_tex != null:
+					draw_set_transform(sc_pos, tilt, Vector2.ONE)
+					draw_texture_rect(star_empty_tex, Rect2(-base_sz * 0.5, -base_sz * 0.5, base_sz, base_sz), false, Color.WHITE)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+				if _star_ring_t[i] >= 0.0:
+					var rt: float = _star_ring_t[i]
+					var ring_r := base_sz * (0.35 + 0.55 * ease(rt, 0.35))
+					var ring_a := clampf(1.0 - rt, 0.0, 1.0)
+					draw_arc(sc_pos, ring_r, 0.0, TAU, 32, Color(1.0, 0.86, 0.20, ring_a * 0.85), 4.5 * ring_a, true)
+
+				if i < _stars and star_gold_tex != null:
+					var delay := 0.22 + float(i) * 0.36
+					var lt := _anim_elapsed - delay
+					if lt > 0.0:
+						var star_scale := 1.0
+						var star_alpha := 1.0
+						var extra_rot := 0.0
+						if lt < 0.16:
+							var p := lt / 0.16
+							star_scale = lerpf(2.45, 0.85, p * p)
+							star_alpha = clampf(p * 2.5, 0.0, 1.0)
+							extra_rot = lerpf(-0.42, 0.06, p)
+						elif lt < 0.30:
+							var p := (lt - 0.16) / 0.14
+							star_scale = lerpf(0.85, 1.14, ease(p, 0.4))
+							extra_rot = lerpf(0.06, -0.03, p)
+						elif lt < 0.44:
+							var p := (lt - 0.30) / 0.14
+							star_scale = lerpf(1.14, 1.0, p)
+							extra_rot = lerpf(-0.03, 0.0, p)
+						else:
+							star_scale = 1.0 + 0.025 * sin(t * 3.8 + float(i) * 1.1)
+
+						var draw_sz := base_sz * star_scale
+						draw_set_transform(sc_pos + Vector2(0.0, 4.0), tilt + extra_rot, Vector2.ONE)
+						draw_texture_rect(star_gold_tex, Rect2(-draw_sz * 0.5, -draw_sz * 0.5, draw_sz, draw_sz), false, Color(0.32, 0.18, 0.02, 0.20 * star_alpha))
+						draw_set_transform(sc_pos, tilt + extra_rot, Vector2.ONE)
+						draw_texture_rect(star_gold_tex, Rect2(-draw_sz * 0.5, -draw_sz * 0.5, draw_sz, draw_sz), false, Color(1.0, 1.0, 1.0, star_alpha))
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+			var score_y := h * 0.485
+			draw_string(font, Vector2(0.0, score_y + 20.0), score_str, HORIZONTAL_ALIGNMENT_CENTER, w, 62, Color(0.42, 0.18, 0.02, 0.22))
+			draw_string(font, Vector2(0.0, score_y + 17.0), score_str, HORIZONTAL_ALIGNMENT_CENTER, w, 62, Color(0.96, 0.46, 0.04))
+
+			if _is_new_record and _anim_elapsed >= 0.65:
+				var np := 1.0 + 0.05 * sin(t * 7.0)
+				var nr_w := 86.0 * np
+				var nr_r := Rect2(cx - nr_w * 0.5, score_y + 26.0, nr_w, 26.0)
+				_draw_rounded_rect(nr_r, 13.0, Color(1.0, 0.36, 0.32))
+				_draw_rounded_rect_outline(nr_r, 13.0, Color(0.48, 0.10, 0.08), 2.2)
+				draw_string(font, Vector2(nr_r.position.x, nr_r.position.y + 19.0), "NEW!", HORIZONTAL_ALIGNMENT_CENTER, nr_w, 16, Color(1.0, 0.98, 0.84))
 
 		for sp in _sparkles:
 			var a := clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
@@ -1350,30 +2269,14 @@ class GameOverCardWidget extends Control:
 			c.a = a
 			draw_circle(sp["pos"], float(sp["size"]) * (0.35 + 0.65 * a), c)
 
-		# 6. Big Plump Rounded Score + Cute New Record Pill (Generous airy whitespace!)
-		var score_y := h * 0.485
-		var count_t := ease(clampf(_anim_elapsed / 0.85, 0.0, 1.0), 0.3)
-		var shown_score := int(round(float(_score) * count_t))
-		var score_str := "%d" % shown_score
-		draw_string(font, Vector2(0.0, score_y + 20.0), score_str, HORIZONTAL_ALIGNMENT_CENTER, w, 62, Color(0.42, 0.18, 0.02, 0.22))
-		draw_string(font, Vector2(0.0, score_y + 17.0), score_str, HORIZONTAL_ALIGNMENT_CENTER, w, 62, Color(0.96, 0.46, 0.04))
-
-		if _is_new_record and _anim_elapsed >= 0.65:
-			var np := 1.0 + 0.05 * sin(t * 7.0)
-			var nr_w := 86.0 * np
-			var nr_r := Rect2(cx - nr_w * 0.5, score_y + 26.0, nr_w, 26.0)
-			_draw_rounded_rect(nr_r, 13.0, Color(1.0, 0.36, 0.32))
-			_draw_rounded_rect_outline(nr_r, 13.0, Color(0.48, 0.10, 0.08), 2.2)
-			draw_string(font, Vector2(nr_r.position.x, nr_r.position.y + 19.0), "NEW!", HORIZONTAL_ALIGNMENT_CENTER, nr_w, 16, Color(1.0, 0.98, 0.84))
-
-		# 7. Three Clean, Airy Square Peach-Cream Reward Tiles (Just like reference Image 2!)
+		# 7. Three Clean, Airy Square Peach-Cream Reward Tiles
 		var tile_gap := 14.0
 		var pad_x := 28.0
 		var tile_w := (w - pad_x * 2.0 - tile_gap * 2.0) / 3.0
 		var tile_h := tile_w * 1.06
-		var tile_y := h * 0.645
+		var tile_y := h * 0.652
 
-		var left_val := "清%d关" % _yards_cleared if _yards_cleared > 0 else ("%.0f%%" % (_area_ratio * 100.0))
+		var left_val := ("Lv.%d" % _stage_level) if _is_infinite_mode else (("清%d关" % _yards_cleared) if _yards_cleared > 0 else ("%.0f%%" % (_area_ratio * 100.0)))
 		var tiles := [
 			{"tex": tex_grass, "val": left_val, "col": Color(0.20, 0.56, 0.12)},
 			{"tex": tex_flower, "val": "×%d" % _flowers, "col": Color(0.88, 0.22, 0.50)},
@@ -1592,7 +2495,8 @@ class MinimapWidget extends Control:
 		draw_rect(br, Color(0.26, 0.15, 0.05, 0.92))
 		draw_rect(br, Color(0.96, 0.84, 0.54, 0.95), false, 1.8)
 		var font := cute_font if cute_font != null else ThemeDB.fallback_font
-		draw_string(font, Vector2(br.position.x, br.position.y + 16.5), "第%d关" % _yard_level, HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 15, Color(1.0, 0.96, 0.80))
+		var map_tag := "无限地图" if _yard_level <= 0 else ("第%d关" % _yard_level)
+		draw_string(font, Vector2(br.position.x, br.position.y + 16.5), map_tag, HORIZONTAL_ALIGNMENT_CENTER, br.size.x, 15, Color(1.0, 0.96, 0.80))
 
 
 # ==============================================================================
@@ -2075,3 +2979,272 @@ class GarageEntryButton extends Button:
 		draw_arc(rc, r, -PI * 0.5, PI * 0.5, 16, col, width, false)
 		draw_line(Vector2(lc.x, rect.position.y), Vector2(rc.x, rect.position.y), col, width, false)
 		draw_line(Vector2(lc.x, rect.end.y), Vector2(rc.x, rect.end.y), col, width, false)
+
+
+class PauseToggleButton extends Button:
+	var _press_anim: float = 0.0
+
+	func _ready() -> void:
+		focus_mode = Control.FOCUS_NONE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty := StyleBoxEmpty.new()
+		add_theme_stylebox_override("normal", empty)
+		add_theme_stylebox_override("hover", empty)
+		add_theme_stylebox_override("pressed", empty)
+		add_theme_stylebox_override("focus", empty)
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		var target := 1.0 if is_pressed() else 0.0
+		var next_val := lerpf(_press_anim, target, minf(delta * 18.0, 1.0))
+		if absf(next_val - _press_anim) > 0.002:
+			_press_anim = next_val
+			queue_redraw()
+
+	func _draw() -> void:
+		var r := minf(size.x, size.y) * 0.5 - 2.0
+		if r < 6.0:
+			return
+		var s := r / 23.0
+		var c := size * 0.5 + Vector2(0.0, _press_anim * 2.5)
+		# Matching cream-gold cartoon round button
+		draw_circle(c + Vector2(0.0, 4.0 - _press_anim * 2.0), r, Color(0.14, 0.28, 0.05, 0.34))
+		draw_circle(c, r, Color(0.36, 0.20, 0.05))
+		draw_circle(c, r - 3.0 * s, Color(1.0, 0.96, 0.84))
+		draw_circle(c + Vector2(-r * 0.30, -r * 0.32), r * 0.20, Color(1.0, 1.0, 0.96, 0.72))
+
+		var ink := Color(0.32, 0.17, 0.04)
+		var bar_w := 5.6 * s
+		var bar_h := 16.5 * s
+		draw_rect(Rect2(c.x - 6.8 * s, c.y - bar_h * 0.5, bar_w, bar_h), ink)
+		draw_rect(Rect2(c.x + 1.2 * s, c.y - bar_h * 0.5, bar_w, bar_h), ink)
+
+
+class HomeMapSwipeOverlay extends Control:
+	signal swiped(dir: int)
+
+	var _dragging: bool = false
+	var _start_x: float = 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				if mb.pressed:
+					_dragging = true
+					_start_x = mb.position.x
+				elif _dragging:
+					_end_drag(mb.position.x)
+		elif event is InputEventScreenTouch:
+			var st := event as InputEventScreenTouch
+			if st.pressed:
+				_dragging = true
+				_start_x = st.position.x
+			elif _dragging:
+				_end_drag(st.position.x)
+
+	func _end_drag(end_x: float) -> void:
+		var dx := end_x - _start_x
+		_dragging = false
+		if absf(dx) >= 44.0:
+			swiped.emit(1 if dx < 0.0 else -1)
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w < 40.0 or h < 40.0:
+			return
+		# Subtle soft top & bottom gradient framing so Logo & Buttons pop crisply over the LIVE MAP!
+		var top_hi := Color(0.08, 0.24, 0.06, 0.42)
+		var clear := Color(0.08, 0.24, 0.06, 0.0)
+		var bot_hi := Color(0.06, 0.20, 0.05, 0.56)
+		draw_polygon(
+			PackedVector2Array([Vector2(0, 0), Vector2(w, 0), Vector2(w, h * 0.26), Vector2(0, h * 0.26)]),
+			PackedColorArray([top_hi, top_hi, clear, clear])
+		)
+		draw_polygon(
+			PackedVector2Array([Vector2(0, h * 0.64), Vector2(w, h * 0.64), Vector2(w, h), Vector2(0, h)]),
+			PackedColorArray([clear, clear, bot_hi, bot_hi])
+		)
+
+
+class SideIconButton extends Button:
+	var cute_font: Font = null
+	var icon_tex: Texture2D = null
+	var label_text: String = ""
+	var bg_col: Color = Color(0.20, 0.62, 0.96)
+	var lip_col: Color = Color(0.08, 0.36, 0.68)
+	var show_red_dot: bool = false
+	var show_play_badge: bool = false
+	var _loading: bool = false
+	var _press_anim: float = 0.0
+
+	func _ready() -> void:
+		focus_mode = Control.FOCUS_NONE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty := StyleBoxEmpty.new()
+		add_theme_stylebox_override("normal", empty)
+		add_theme_stylebox_override("hover", empty)
+		add_theme_stylebox_override("pressed", empty)
+		add_theme_stylebox_override("disabled", empty)
+		add_theme_stylebox_override("focus", empty)
+
+	func set_loading(v: bool) -> void:
+		_loading = v
+		disabled = v
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		var target := 1.0 if is_pressed() else 0.0
+		var next_val := lerpf(_press_anim, target, minf(delta * 18.0, 1.0))
+		if absf(next_val - _press_anim) > 0.002 or show_red_dot:
+			_press_anim = next_val
+			queue_redraw()
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w < 30.0 or h < 30.0:
+			return
+		var r := minf(w * 0.44, 32.0)
+		var c := Vector2(w * 0.5, r + 4.0 + _press_anim * 3.0)
+
+		# Soft ground shadow + 3D lip + glossy cartoon icon circle
+		draw_circle(c + Vector2(0.0, 6.5 - _press_anim * 2.0), r, Color(0.05, 0.16, 0.04, 0.34))
+		draw_circle(c + Vector2(0.0, 4.0 - _press_anim * 2.5), r, lip_col)
+		draw_circle(c, r, Color(1.0, 0.98, 0.90))
+		draw_circle(c, r - 3.2, bg_col)
+		# Glossy upper sheen
+		draw_circle(c + Vector2(-r * 0.24, -r * 0.26), r * 0.26, Color(1.0, 1.0, 1.0, 0.28))
+
+		if icon_tex != null:
+			var isz := r * 1.48
+			draw_texture_rect(icon_tex, Rect2(c.x - isz * 0.5, c.y - isz * 0.5, isz, isz), false)
+
+		# Mini video play triangle badge for Rewarded Video ("开局冲刺")
+		if show_play_badge:
+			var bp := c + Vector2(r * 0.62, r * 0.58)
+			draw_circle(bp, 12.5, Color(0.08, 0.36, 0.12))
+			draw_circle(bp, 10.5, Color(1.0, 0.94, 0.38))
+			var tri := PackedVector2Array([
+				bp + Vector2(-3.2, -5.0),
+				bp + Vector2(-3.2, 5.0),
+				bp + Vector2(5.4, 0.0),
+			])
+			draw_colored_polygon(tri, Color(0.14, 0.52, 0.16))
+
+		# Pulsing red notification dot for affordable Garage upgrade/buy
+		if show_red_dot:
+			var pulse := 1.0 + 0.14 * sin(Time.get_ticks_msec() * 0.008)
+			var dp := c + Vector2(r * 0.68, -r * 0.66)
+			draw_circle(dp, 9.0 * pulse, Color(1.0, 0.98, 0.92))
+			draw_circle(dp, 6.8 * pulse, Color(0.98, 0.22, 0.18))
+
+		# Crisp compact pill label directly below the circle icon
+		var font := cute_font if cute_font != null else ThemeDB.fallback_font
+		var txt := "加载..." if _loading else label_text
+		var ly := c.y + r + 19.0
+		# Soft dark-brown outline for instant legibility over lush grass!
+		for off in [Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(0, -1.5), Vector2(0, 1.5), Vector2(0, 2.5)]:
+			draw_string(font, Vector2(0.0, ly) + off, txt, HORIZONTAL_ALIGNMENT_CENTER, w, 16, Color(0.14, 0.24, 0.06, 0.92))
+		draw_string(font, Vector2(0.0, ly), txt, HORIZONTAL_ALIGNMENT_CENTER, w, 16, Color(1.0, 0.99, 0.92))
+
+class ActiveSkillRack extends Control:
+	var cute_font: Font
+	var icon_cache: Dictionary = {}
+	var _skills: Array[Dictionary] = []
+	var _sh_sb: StyleBoxFlat
+	var _bg_sb: StyleBoxFlat
+	var _pill_sb: StyleBoxFlat
+
+	func _ready() -> void:
+		_sh_sb = StyleBoxFlat.new()
+		_sh_sb.set_corner_radius_all(13)
+		_bg_sb = StyleBoxFlat.new()
+		_bg_sb.set_border_width_all(3)
+		_bg_sb.set_corner_radius_all(13)
+		_pill_sb = StyleBoxFlat.new()
+		_pill_sb.border_color = Color(1.0, 0.98, 0.92)
+		_pill_sb.set_border_width_all(1)
+		_pill_sb.set_corner_radius_all(6)
+
+	func set_skills(items: Array[Dictionary]) -> void:
+		_skills = items
+		queue_redraw()
+
+	func _draw() -> void:
+		if _skills.is_empty():
+			return
+		if _sh_sb == null:
+			_ready()
+		var font := cute_font if cute_font != null else ThemeDB.fallback_font
+		var sz := 46.0
+		var gap := 8.0
+		var max_per_col := 6
+		var t_now := Time.get_ticks_msec() * 0.001
+
+		for i in range(_skills.size()):
+			var item: Dictionary = _skills[i]
+			var col_idx := i / max_per_col
+			var row_idx := i % max_per_col
+			var pos := Vector2(float(col_idx) * (sz + 8.0), float(row_idx) * (sz + gap))
+			var rect := Rect2(pos, Vector2(sz, sz))
+			var accent: Color = item.get("accent", Color(0.22, 0.72, 0.32))
+			var is_timed: bool = bool(item.get("is_timed", false))
+			var ic_key: String = String(item.get("icon", "blade"))
+			var tex: Texture2D = icon_cache.get(ic_key, null)
+
+			# Blink gently when a timed buff has < 4s left
+			var alpha := 1.0
+			if is_timed:
+				var tl := float(item.get("time_left", 0.0))
+				if tl < 4.0:
+					alpha = 0.62 + 0.38 * sin(t_now * 16.0)
+
+			# Drop shadow (reused StyleBoxFlat — ZERO per-frame allocation!)
+			_sh_sb.bg_color = Color(0.04, 0.12, 0.04, 0.34 * alpha)
+			draw_style_box(_sh_sb, Rect2(pos + Vector2(0.0, 3.5), Vector2(sz, sz)))
+
+			# Main glossy badge background + colored border
+			_bg_sb.bg_color = Color(0.10, 0.16, 0.24, 0.86 * alpha) if is_timed else Color(0.99, 0.96, 0.87, 0.92)
+			_bg_sb.border_color = Color(accent.r, accent.g, accent.b, alpha)
+			draw_style_box(_bg_sb, rect)
+
+			# Glossy icon centered
+			if tex != null:
+				var isz := 29.0 if is_timed else 32.0
+				var iy := pos.y + (4.0 if is_timed else 6.0)
+				var ix := pos.x + (sz - isz) * 0.5
+				draw_texture_rect(tex, Rect2(ix, iy, isz, isz), false, Color(1.0, 1.0, 1.0, alpha))
+
+			if is_timed:
+				# Draining countdown bar + live remaining seconds
+				var tl := maxf(0.0, float(item.get("time_left", 0.0)))
+				var tm := maxf(0.1, float(item.get("time_max", 1.0)))
+				var ratio := clampf(tl / tm, 0.0, 1.0)
+				var bar_rect := Rect2(pos.x + 5.0, pos.y + sz - 9.0, sz - 10.0, 4.5)
+				draw_rect(bar_rect, Color(0.0, 0.0, 0.0, 0.55 * alpha), true)
+				draw_rect(Rect2(bar_rect.position, Vector2(bar_rect.size.x * ratio, bar_rect.size.y)), Color(accent.r, accent.g, accent.b, alpha), true)
+
+				var sec_txt := ("%ds" % int(ceil(tl))) if tl >= 5.0 else ("%.1fs" % tl)
+				var ty := pos.y + sz - 11.5
+				draw_string_outline(font, Vector2(pos.x, ty), sec_txt, HORIZONTAL_ALIGNMENT_CENTER, sz, 12, 3, Color(0.05, 0.08, 0.14, 0.95 * alpha))
+				draw_string(font, Vector2(pos.x, ty), sec_txt, HORIZONTAL_ALIGNMENT_CENTER, sz, 12, Color(1.0, 0.98, 0.88, alpha))
+			else:
+				# Permanent skill level badge (Lv.1 / Lv.2 ... / MAX)
+				var lv := int(item.get("level", 1))
+				var max_lv := int(item.get("max_level", 5))
+				var is_max := lv >= max_lv
+				var lbl_txt := "MAX" if is_max else ("Lv.%d" % lv)
+				var pill_w := 34.0
+				var pill_h := 14.0
+				var pill_pos := Vector2(pos.x + sz - pill_w + 3.0, pos.y + sz - pill_h + 2.0)
+				_pill_sb.bg_color = Color(0.95, 0.64, 0.08) if is_max else accent
+				draw_style_box(_pill_sb, Rect2(pill_pos, Vector2(pill_w, pill_h)))
+				draw_string(font, Vector2(pill_pos.x, pill_pos.y + 11.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_w, 10, Color(1.0, 0.99, 0.94))

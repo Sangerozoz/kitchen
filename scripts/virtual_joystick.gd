@@ -10,7 +10,7 @@ var enabled: bool = false:
 			_reset_touch()
 		queue_redraw()
 
-var max_radius: float = 64.0
+var max_radius: float = 72.0
 var deadzone: float = 0.10
 var output: Vector2 = Vector2.ZERO
 var has_moved_once: bool = false
@@ -75,7 +75,9 @@ func _update_output(touch_pos: Vector2) -> void:
 		output = Vector2.ZERO
 	else:
 		var remapped := (ratio - deadzone) / (1.0 - deadzone)
-		output = diff.normalized() * remapped
+		# Gentle non-linear curve: fine precision near center, full speed at outer rim
+		var curved := lerpf(remapped, remapped * remapped, 0.45)
+		output = diff.normalized() * curved
 		if remapped > 0.15:
 			has_moved_once = true
 	input_changed.emit(output)

@@ -1,349 +1,407 @@
 extends Node2D
 class_name LawnField
 
+signal chunk_created(chunk_coord: Vector2i, chunk_rect: Rect2)
+
 const CELL_SIZE := 16.0
-const BORDER_PAD := 96.0
+const CHUNK_CELLS := 40
+const CHUNK_PX := float(CHUNK_CELLS) * CELL_SIZE # 640x640 px per seamless chunk!
 
-# Dynamic yard grid dimensions (resized cleanly per level for true 100%-clearable yards!)
-var grid_w: int = 38
-var grid_h: int = 52
-var field_size: Vector2 = Vector2(38 * CELL_SIZE, 52 * CELL_SIZE)
 var yard_theme: int = 0
-
-# State encoding per cell:
-# _mowed[idx]: 0 = unmowed, 1 = mowed, 2 = blocked (under obstacle)
-# _special[idx]: 0 = normal, 1 = golden special grass (2x), 2 = flower special turf (2x)
-var _mowed: PackedByteArray = PackedByteArray()
-var _special: PackedByteArray = PackedByteArray()
-
-var total_mowable_cells: int = 0
 var mowed_cells: int = 0
 
-var _state_img: Image
-var _state_tex: ImageTexture
-var _minimap_img: Image
-var _minimap_tex: ImageTexture
-var _dirty_tex: bool = false
-var _dirty_minimap: bool = false
+var _shader: Shader
+var _fever_strength: float = 0.0
+var _chunks: Dictionary = {} # Vector2i -> Dictionary (mowed, special, img, tex, rect, mat, dirty)
+var _dirty_chunks: Dictionary = {}
+var _active_center: Vector2i = Vector2i(999999, 999999)
 var _tex_upload_accum: float = 0.0
-var _minimap_upload_accum: float = 0.0
-
-var _lawn_rect: TextureRect
-var _shader_mat: ShaderMaterial
+var _chunk_container: Node2D
 
 func _ready() -> void:
 	z_index = 0
-	_init_visuals()
-	configure_yard(38, 52, 0)
+	_shader = load("res://shaders/lawn.gdshader")
+	_chunk_container = Node2D.new()
+	add_child(_chunk_container)
 
-func _init_visuals() -> void:
-	_lawn_rect = TextureRect.new()
-	_lawn_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_lawn_rect.stretch_mode = TextureRect.STRETCH_SCALE
-	_lawn_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_lawn_rect.position = Vector2.ZERO
-	_lawn_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var sh: Shader = load("res://shaders/lawn.gdshader")
-	_shader_mat = ShaderMaterial.new()
-	_shader_mat.shader = sh
-	_shader_mat.set_shader_parameter("fever_strength", 0.0)
-	_lawn_rect.material = _shader_mat
-	add_child(_lawn_rect)
-
-func configure_yard(w_cells: int, h_cells: int, theme_id: int) -> void:
-	var size_changed := (w_cells != grid_w or h_cells != grid_h or _state_img == null)
-	grid_w = w_cells
-	grid_h = h_cells
-	yard_theme = theme_id % 4
-	field_size = Vector2(float(grid_w) * CELL_SIZE, float(grid_h) * CELL_SIZE)
-
-	if size_changed:
-		_state_img = Image.create(grid_w, grid_h, false, Image.FORMAT_RGBA8)
-		_state_tex = ImageTexture.create_from_image(_state_img)
-		_minimap_img = Image.create(grid_w, grid_h, false, Image.FORMAT_RGBA8)
-		_minimap_tex = ImageTexture.create_from_image(_minimap_img)
-		_lawn_rect.texture = _state_tex
-
-	_lawn_rect.size = field_size
-	_shader_mat.set_shader_parameter("grid_size", Vector2(grid_w, grid_h))
-	_shader_mat.set_shader_parameter("field_size", field_size)
-	_shader_mat.set_shader_parameter("yard_theme", yard_theme)
-	reset_field()
-
-func get_play_rect() -> Rect2:
-	return Rect2(Vector2.ZERO, field_size)
-
-func get_minimap_texture() -> ImageTexture:
-	return _minimap_tex
+func reset_infinite_world(theme_id: int, focus_pos: Vector2 = Vector2.ZERO, emit_chunk_events: bool = true) -> void:
+	yard_theme = clampi(theme_id, 0, 4)
+	mowed_cells = 0
+	_fever_strength = 0.0
+	_active_center = Vector2i(999999, 999999)
+	for ch_raw in _chunks.values():
+		var ch: Dictionary = ch_raw
+		var tr: TextureRect = ch.get("rect", null)
+		if is_instance_valid(tr):
+			tr.queue_free()
+	_chunks.clear()
+	_dirty_chunks.clear()
+	update_focus(focus_pos, emit_chunk_events)
 
 func set_fever_strength(val: float) -> void:
-	if _shader_mat != null:
-		_shader_mat.set_shader_parameter("fever_strength", val)
+	if absf(val - _fever_strength) < 0.005:
+		return
+	_fever_strength = val
+	for ch_raw in _chunks.values():
+		var ch: Dictionary = ch_raw
+		var tr: TextureRect = ch.get("rect", null)
+		if is_instance_valid(tr) and tr.visible:
+			var mat: ShaderMaterial = ch.get("mat", null)
+			if mat != null:
+				mat.set_shader_parameter("fever_strength", val)
 
-func reset_field() -> void:
-	var count := grid_w * grid_h
-	_mowed.resize(count)
-	_special.resize(count)
-	_mowed.fill(0)
-	_special.fill(0)
-	total_mowable_cells = count
-	mowed_cells = 0
-	_rebuild_all_images()
-	queue_redraw()
+func world_to_chunk(world_pos: Vector2) -> Vector2i:
+	return Vector2i(int(floor(world_pos.x / CHUNK_PX)), int(floor(world_pos.y / CHUNK_PX)))
+
+func get_chunk_rect(cc: Vector2i) -> Rect2:
+	return Rect2(Vector2(float(cc.x) * CHUNK_PX, float(cc.y) * CHUNK_PX), Vector2(CHUNK_PX, CHUNK_PX))
+
+## Streams a 3x3 grid (1920x1920px) of seamless chunks around the mower — TRUE zero-boundary infinite world!
+func update_focus(world_pos: Vector2, emit_chunk_events: bool = true) -> void:
+	var center_cc := world_to_chunk(world_pos)
+	if center_cc == _active_center and not _chunks.is_empty():
+		return
+	_active_center = center_cc
+
+	# Ensure 3x3 active chunks exist & are visible
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var cc := Vector2i(center_cc.x + dx, center_cc.y + dy)
+			var created := false
+			if not _chunks.has(cc):
+				_create_chunk(cc)
+				created = true
+			var ch: Dictionary = _chunks[cc]
+			var tr: TextureRect = ch["rect"]
+			if not tr.visible:
+				tr.visible = true
+				var mat: ShaderMaterial = ch["mat"]
+				mat.set_shader_parameter("fever_strength", _fever_strength)
+			if created and emit_chunk_events:
+				chunk_created.emit(cc, get_chunk_rect(cc))
+
+	# Hide chunks > 2 away and FREE distant chunks > 3 away so WebGL VRAM & CPU stay strictly bounded!
+	var to_free: Array[Vector2i] = []
+	for cc_key in _chunks.keys():
+		var cc: Vector2i = cc_key
+		var dist := maxi(absi(cc.x - center_cc.x), absi(cc.y - center_cc.y))
+		if dist > 3:
+			to_free.append(cc)
+		elif dist > 2:
+			var tr: TextureRect = _chunks[cc]["rect"]
+			if tr.visible:
+				tr.visible = false
+	for cc in to_free:
+		var ch: Dictionary = _chunks[cc]
+		var tr: TextureRect = ch.get("rect", null)
+		if is_instance_valid(tr):
+			tr.queue_free()
+		_chunks.erase(cc)
+		_dirty_chunks.erase(cc)
+
+func _create_chunk(cc: Vector2i) -> void:
+	var count := CHUNK_CELLS * CHUNK_CELLS
+	var mowed_arr := PackedByteArray()
+	mowed_arr.resize(count)
+	mowed_arr.fill(0)
+	var spec_arr := PackedByteArray()
+	spec_arr.resize(count)
+	spec_arr.fill(0)
+
+	var img := Image.create(CHUNK_CELLS, CHUNK_CELLS, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+
+	var origin := Vector2(float(cc.x) * CHUNK_PX, float(cc.y) * CHUNK_PX)
+	var mat := ShaderMaterial.new()
+	mat.shader = _shader
+	mat.set_shader_parameter("grid_size", Vector2(CHUNK_CELLS, CHUNK_CELLS))
+	mat.set_shader_parameter("field_size", Vector2(CHUNK_PX, CHUNK_PX))
+	mat.set_shader_parameter("world_origin", origin)
+	mat.set_shader_parameter("yard_theme", yard_theme)
+	mat.set_shader_parameter("fever_strength", _fever_strength)
+
+	var tr := TextureRect.new()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.position = origin
+	tr.size = Vector2(CHUNK_PX, CHUNK_PX)
+	tr.texture = tex
+	tr.material = mat
+	_chunk_container.add_child(tr)
+
+	_chunks[cc] = {
+		"mowed": mowed_arr,
+		"special": spec_arr,
+		"img": img,
+		"tex": tex,
+		"rect": tr,
+		"mat": mat,
+		"dirty": false,
+	}
+
+func _get_or_create_chunk(cc: Vector2i) -> Dictionary:
+	if not _chunks.has(cc):
+		_create_chunk(cc)
+		var dist := maxi(absi(cc.x - _active_center.x), absi(cc.y - _active_center.y))
+		if dist > 2:
+			(_chunks[cc]["rect"] as TextureRect).visible = false
+	return _chunks[cc]
+
+func _write_chunk_pixel(ch: Dictionary, lx: int, ly: int) -> void:
+	var idx := ly * CHUNK_CELLS + lx
+	var m: int = (ch["mowed"] as PackedByteArray)[idx]
+	var sp: int = (ch["special"] as PackedByteArray)[idx]
+	var r_val := 1.0 if m == 1 else 0.0
+	var g_val := 0.5 if sp == 1 else (1.0 if sp == 2 else 0.0)
+	var b_val := 1.0 if m == 2 else 0.0
+	(ch["img"] as Image).set_pixel(lx, ly, Color(r_val, g_val, b_val, 1.0))
+
+func mow_circle(world_pos: Vector2, radius: float) -> Dictionary:
+	var min_gx := int(floor((world_pos.x - radius) / CELL_SIZE))
+	var max_gx := int(ceil((world_pos.x + radius) / CELL_SIZE))
+	var min_gy := int(floor((world_pos.y - radius) / CELL_SIZE))
+	var max_gy := int(ceil((world_pos.y + radius) / CELL_SIZE))
+	var r2 := radius * radius
+	var cut_normal := 0
+	var cut_special := 0
+
+	var min_cx := int(floor(float(min_gx) / float(CHUNK_CELLS)))
+	var max_cx := int(floor(float(max_gx) / float(CHUNK_CELLS)))
+	var min_cy := int(floor(float(min_gy) / float(CHUNK_CELLS)))
+	var max_cy := int(floor(float(max_gy) / float(CHUNK_CELLS)))
+
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var cc := Vector2i(cx, cy)
+			if not _chunks.has(cc):
+				continue
+			var ch: Dictionary = _chunks[cc]
+			var mowed_arr: PackedByteArray = ch["mowed"]
+			var spec_arr: PackedByteArray = ch["special"]
+			var c_gx0 := cx * CHUNK_CELLS
+			var c_gy0 := cy * CHUNK_CELLS
+			var x0 := maxi(min_gx - c_gx0, 0)
+			var x1 := mini(max_gx - c_gx0, CHUNK_CELLS - 1)
+			var y0 := maxi(min_gy - c_gy0, 0)
+			var y1 := mini(max_gy - c_gy0, CHUNK_CELLS - 1)
+			var changed := false
+			for ly in range(y0, y1 + 1):
+				var wy := (float(c_gy0 + ly) + 0.5) * CELL_SIZE
+				var dy := wy - world_pos.y
+				var dy2 := dy * dy
+				var row_off := ly * CHUNK_CELLS
+				for lx in range(x0, x1 + 1):
+					var idx := row_off + lx
+					if mowed_arr[idx] != 0:
+						continue
+					var wx := (float(c_gx0 + lx) + 0.5) * CELL_SIZE
+					var dx := wx - world_pos.x
+					if dx * dx + dy2 <= r2:
+						mowed_arr[idx] = 1
+						mowed_cells += 1
+						if spec_arr[idx] > 0:
+							cut_special += 1
+							spec_arr[idx] = 0
+						else:
+							cut_normal += 1
+						_write_chunk_pixel(ch, lx, ly)
+						changed = true
+			if changed:
+				ch["dirty"] = true
+				_dirty_chunks[cc] = true
+	return {"normal": cut_normal, "special": cut_special}
 
 func mark_obstacle_circle(world_pos: Vector2, radius: float) -> void:
-	var min_x := maxi(0, int(floor((world_pos.x - radius) / CELL_SIZE)))
-	var max_x := mini(grid_w - 1, int(ceil((world_pos.x + radius) / CELL_SIZE)))
-	var min_y := maxi(0, int(floor((world_pos.y - radius) / CELL_SIZE)))
-	var max_y := mini(grid_h - 1, int(ceil((world_pos.y + radius) / CELL_SIZE)))
+	var min_gx := int(floor((world_pos.x - radius) / CELL_SIZE))
+	var max_gx := int(ceil((world_pos.x + radius) / CELL_SIZE))
+	var min_gy := int(floor((world_pos.y - radius) / CELL_SIZE))
+	var max_gy := int(ceil((world_pos.y + radius) / CELL_SIZE))
 	var r2 := radius * radius
-	for cy in range(min_y, max_y + 1):
-		var wy := (float(cy) + 0.5) * CELL_SIZE
-		for cx in range(min_x, max_x + 1):
-			var wx := (float(cx) + 0.5) * CELL_SIZE
-			if Vector2(wx, wy).distance_squared_to(world_pos) <= r2:
-				var idx := cy * grid_w + cx
-				if _mowed[idx] != 2:
-					if _mowed[idx] == 1:
-						mowed_cells -= 1
-					_mowed[idx] = 2
-					_special[idx] = 0
-					total_mowable_cells -= 1
-					_write_cell_pixel(cx, cy)
-	_dirty_tex = true
-	_dirty_minimap = true
+	var min_cx := int(floor(float(min_gx) / float(CHUNK_CELLS)))
+	var max_cx := int(floor(float(max_gx) / float(CHUNK_CELLS)))
+	var min_cy := int(floor(float(min_gy) / float(CHUNK_CELLS)))
+	var max_cy := int(floor(float(max_gy) / float(CHUNK_CELLS)))
 
-## Converts blocked rock cells into mowed grass when a rock is shattered by Crusher / Rainbow mower!
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var cc := Vector2i(cx, cy)
+			if not _chunks.has(cc):
+				continue
+			var ch: Dictionary = _chunks[cc]
+			var mowed_arr: PackedByteArray = ch["mowed"]
+			var spec_arr: PackedByteArray = ch["special"]
+			var c_gx0 := cx * CHUNK_CELLS
+			var c_gy0 := cy * CHUNK_CELLS
+			var x0 := maxi(min_gx - c_gx0, 0)
+			var x1 := mini(max_gx - c_gx0, CHUNK_CELLS - 1)
+			var y0 := maxi(min_gy - c_gy0, 0)
+			var y1 := mini(max_gy - c_gy0, CHUNK_CELLS - 1)
+			var changed := false
+			for ly in range(y0, y1 + 1):
+				var wy := (float(c_gy0 + ly) + 0.5) * CELL_SIZE
+				for lx in range(x0, x1 + 1):
+					var wx := (float(c_gx0 + lx) + 0.5) * CELL_SIZE
+					if Vector2(wx, wy).distance_squared_to(world_pos) <= r2:
+						var idx := ly * CHUNK_CELLS + lx
+						if mowed_arr[idx] != 2:
+							mowed_arr[idx] = 2
+							spec_arr[idx] = 0
+							_write_chunk_pixel(ch, lx, ly)
+							changed = true
+			if changed:
+				ch["dirty"] = true
+				_dirty_chunks[cc] = true
+
 func clear_obstacle_cells(world_pos: Vector2, radius: float) -> void:
-	var min_x := maxi(0, int(floor((world_pos.x - radius) / CELL_SIZE)))
-	var max_x := mini(grid_w - 1, int(ceil((world_pos.x + radius) / CELL_SIZE)))
-	var min_y := maxi(0, int(floor((world_pos.y - radius) / CELL_SIZE)))
-	var max_y := mini(grid_h - 1, int(ceil((world_pos.y + radius) / CELL_SIZE)))
+	var min_gx := int(floor((world_pos.x - radius) / CELL_SIZE))
+	var max_gx := int(ceil((world_pos.x + radius) / CELL_SIZE))
+	var min_gy := int(floor((world_pos.y - radius) / CELL_SIZE))
+	var max_gy := int(ceil((world_pos.y + radius) / CELL_SIZE))
 	var r2 := radius * radius
-	var changed := false
-	for cy in range(min_y, max_y + 1):
-		var wy := (float(cy) + 0.5) * CELL_SIZE
-		for cx in range(min_x, max_x + 1):
-			var wx := (float(cx) + 0.5) * CELL_SIZE
-			if Vector2(wx, wy).distance_squared_to(world_pos) <= r2:
-				var idx := cy * grid_w + cx
-				if _mowed[idx] == 2:
-					_mowed[idx] = 1
-					_special[idx] = 0
-					total_mowable_cells += 1
-					mowed_cells += 1
-					_write_cell_pixel(cx, cy)
-					changed = true
-	if changed:
-		_dirty_tex = true
-		_dirty_minimap = true
+	var min_cx := int(floor(float(min_gx) / float(CHUNK_CELLS)))
+	var max_cx := int(floor(float(max_gx) / float(CHUNK_CELLS)))
+	var min_cy := int(floor(float(min_gy) / float(CHUNK_CELLS)))
+	var max_cy := int(floor(float(max_gy) / float(CHUNK_CELLS)))
 
-## Auto-vacuum stray unmowed grass blades hugging tree trunks & rocks so zero annoying edge slivers remain!
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var cc := Vector2i(cx, cy)
+			if not _chunks.has(cc):
+				continue
+			var ch: Dictionary = _chunks[cc]
+			var mowed_arr: PackedByteArray = ch["mowed"]
+			var spec_arr: PackedByteArray = ch["special"]
+			var c_gx0 := cx * CHUNK_CELLS
+			var c_gy0 := cy * CHUNK_CELLS
+			var x0 := maxi(min_gx - c_gx0, 0)
+			var x1 := mini(max_gx - c_gx0, CHUNK_CELLS - 1)
+			var y0 := maxi(min_gy - c_gy0, 0)
+			var y1 := mini(max_gy - c_gy0, CHUNK_CELLS - 1)
+			var changed := false
+			for ly in range(y0, y1 + 1):
+				var wy := (float(c_gy0 + ly) + 0.5) * CELL_SIZE
+				for lx in range(x0, x1 + 1):
+					var wx := (float(c_gx0 + lx) + 0.5) * CELL_SIZE
+					if Vector2(wx, wy).distance_squared_to(world_pos) <= r2:
+						var idx := ly * CHUNK_CELLS + lx
+						if mowed_arr[idx] == 2:
+							mowed_arr[idx] = 1
+							spec_arr[idx] = 0
+							mowed_cells += 1
+							_write_chunk_pixel(ch, lx, ly)
+							changed = true
+			if changed:
+				ch["dirty"] = true
+				_dirty_chunks[cc] = true
+
 func snap_clear_around_point(world_pos: Vector2, radius: float) -> Dictionary:
 	return mow_circle(world_pos, radius)
 
+## Used by Giant Boss Dog to stomp mowed grass back into tall untamed turf!
+func regrow_circle(world_pos: Vector2, radius: float) -> void:
+	var min_gx := int(floor((world_pos.x - radius) / CELL_SIZE))
+	var max_gx := int(ceil((world_pos.x + radius) / CELL_SIZE))
+	var min_gy := int(floor((world_pos.y - radius) / CELL_SIZE))
+	var max_gy := int(ceil((world_pos.y + radius) / CELL_SIZE))
+	var r2 := radius * radius
+	var min_cx := int(floor(float(min_gx) / float(CHUNK_CELLS)))
+	var max_cx := int(floor(float(max_gx) / float(CHUNK_CELLS)))
+	var min_cy := int(floor(float(min_gy) / float(CHUNK_CELLS)))
+	var max_cy := int(floor(float(max_gy) / float(CHUNK_CELLS)))
+
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var cc := Vector2i(cx, cy)
+			if not _chunks.has(cc):
+				continue
+			var ch: Dictionary = _chunks[cc]
+			var mowed_arr: PackedByteArray = ch["mowed"]
+			var c_gx0 := cx * CHUNK_CELLS
+			var c_gy0 := cy * CHUNK_CELLS
+			var x0 := maxi(min_gx - c_gx0, 0)
+			var x1 := mini(max_gx - c_gx0, CHUNK_CELLS - 1)
+			var y0 := maxi(min_gy - c_gy0, 0)
+			var y1 := mini(max_gy - c_gy0, CHUNK_CELLS - 1)
+			var changed := false
+			for ly in range(y0, y1 + 1):
+				var wy := (float(c_gy0 + ly) + 0.5) * CELL_SIZE
+				for lx in range(x0, x1 + 1):
+					var wx := (float(c_gx0 + lx) + 0.5) * CELL_SIZE
+					if Vector2(wx, wy).distance_squared_to(world_pos) <= r2:
+						var idx := ly * CHUNK_CELLS + lx
+						if mowed_arr[idx] == 1:
+							mowed_arr[idx] = 0
+							_write_chunk_pixel(ch, lx, ly)
+							changed = true
+			if changed:
+				ch["dirty"] = true
+				_dirty_chunks[cc] = true
+
 func spawn_special_patch(center: Vector2, radius_px: float, is_flower_turf: bool = false) -> int:
-	var min_x := maxi(1, int(floor((center.x - radius_px) / CELL_SIZE)))
-	var max_x := mini(grid_w - 2, int(ceil((center.x + radius_px) / CELL_SIZE)))
-	var min_y := maxi(1, int(floor((center.y - radius_px) / CELL_SIZE)))
-	var max_y := mini(grid_h - 2, int(ceil((center.y + radius_px) / CELL_SIZE)))
+	var min_gx := int(floor((center.x - radius_px * 1.2) / CELL_SIZE))
+	var max_gx := int(ceil((center.x + radius_px * 1.2) / CELL_SIZE))
+	var min_gy := int(floor((center.y - radius_px * 1.2) / CELL_SIZE))
+	var max_gy := int(ceil((center.y + radius_px * 1.2) / CELL_SIZE))
 	var r2 := radius_px * radius_px
 	var spec_val := 2 if is_flower_turf else 1
 	var painted := 0
-	for cy in range(min_y, max_y + 1):
-		var wy := (float(cy) + 0.5) * CELL_SIZE
-		for cx in range(min_x, max_x + 1):
-			var wx := (float(cx) + 0.5) * CELL_SIZE
-			var d2 := Vector2(wx, wy).distance_squared_to(center)
-			var jitter := 0.85 + 0.30 * fposmod(sin(float(cx * 17 + cy * 31)) * 43758.5, 1.0)
-			if d2 <= r2 * jitter:
-				var idx := cy * grid_w + cx
-				if _mowed[idx] == 0:
-					_special[idx] = spec_val
-					_write_cell_pixel(cx, cy)
-					painted += 1
-	if painted > 0:
-		_dirty_tex = true
-		_dirty_minimap = true
+	var phase := randf() * TAU
+
+	var min_cx := int(floor(float(min_gx) / float(CHUNK_CELLS)))
+	var max_cx := int(floor(float(max_gx) / float(CHUNK_CELLS)))
+	var min_cy := int(floor(float(min_gy) / float(CHUNK_CELLS)))
+	var max_cy := int(floor(float(max_gy) / float(CHUNK_CELLS)))
+
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var cc := Vector2i(cx, cy)
+			if not _chunks.has(cc):
+				continue
+			var ch: Dictionary = _chunks[cc]
+			var mowed_arr: PackedByteArray = ch["mowed"]
+			var spec_arr: PackedByteArray = ch["special"]
+			var c_gx0 := cx * CHUNK_CELLS
+			var c_gy0 := cy * CHUNK_CELLS
+			var x0 := maxi(min_gx - c_gx0, 0)
+			var x1 := mini(max_gx - c_gx0, CHUNK_CELLS - 1)
+			var y0 := maxi(min_gy - c_gy0, 0)
+			var y1 := mini(max_gy - c_gy0, CHUNK_CELLS - 1)
+			var changed := false
+			for ly in range(y0, y1 + 1):
+				var wy := (float(c_gy0 + ly) + 0.5) * CELL_SIZE
+				for lx in range(x0, x1 + 1):
+					var wx := (float(c_gx0 + lx) + 0.5) * CELL_SIZE
+					var dv := Vector2(wx, wy) - center
+					var ang := dv.angle()
+					var lobe := 1.0 + 0.14 * sin(ang * 3.0 + phase) + 0.08 * cos(ang * 2.0 - phase * 1.3)
+					if dv.length_squared() <= r2 * lobe * lobe:
+						var idx := ly * CHUNK_CELLS + lx
+						if mowed_arr[idx] == 0:
+							spec_arr[idx] = spec_val
+							_write_chunk_pixel(ch, lx, ly)
+							painted += 1
+							changed = true
+			if changed:
+				ch["dirty"] = true
+				_dirty_chunks[cc] = true
 	return painted
-
-func find_unmowed_spot(min_edge_pad: float, avoid_points: Array, min_avoid_dist: float) -> Vector2:
-	var pad_cells := int(min_edge_pad / CELL_SIZE)
-	var x_lo := mini(pad_cells, grid_w - 2)
-	var x_hi := maxi(x_lo, grid_w - 1 - pad_cells)
-	var y_lo := mini(pad_cells, grid_h - 2)
-	var y_hi := maxi(y_lo, grid_h - 1 - pad_cells)
-	for _attempt in range(55):
-		var cx := randi_range(x_lo, x_hi)
-		var cy := randi_range(y_lo, y_hi)
-		var idx := cy * grid_w + cx
-		if _mowed[idx] != 0:
-			continue
-		var pos := Vector2((float(cx) + 0.5) * CELL_SIZE, (float(cy) + 0.5) * CELL_SIZE)
-		var ok := true
-		for ap in avoid_points:
-			if pos.distance_to(ap) < min_avoid_dist:
-				ok = false
-				break
-		if ok:
-			return pos
-	return Vector2(-1.0, -1.0)
-
-func mow_circle(world_pos: Vector2, radius: float) -> Dictionary:
-	var normal_cut := 0
-	var special_cut := 0
-	var min_x := maxi(0, int(floor((world_pos.x - radius) / CELL_SIZE)))
-	var max_x := mini(grid_w - 1, int(ceil((world_pos.x + radius) / CELL_SIZE)))
-	var min_y := maxi(0, int(floor((world_pos.y - radius) / CELL_SIZE)))
-	var max_y := mini(grid_h - 1, int(ceil((world_pos.y + radius) / CELL_SIZE)))
-	var r2 := radius * radius
-
-	for cy in range(min_y, max_y + 1):
-		var wy := (float(cy) + 0.5) * CELL_SIZE
-		for cx in range(min_x, max_x + 1):
-			var wx := (float(cx) + 0.5) * CELL_SIZE
-			if Vector2(wx, wy).distance_squared_to(world_pos) <= r2:
-				var idx := cy * grid_w + cx
-				if _mowed[idx] == 0:
-					_mowed[idx] = 1
-					mowed_cells += 1
-					if _special[idx] > 0:
-						special_cut += 1
-						_special[idx] = 0
-					else:
-						normal_cut += 1
-					_write_cell_pixel(cx, cy)
-
-	var total_cut := normal_cut + special_cut
-	if total_cut > 0:
-		_dirty_tex = true
-		_dirty_minimap = true
-	return {
-		"normal": normal_cut,
-		"special": special_cut,
-		"total": total_cut,
-	}
-
-## Satisfying 96.5% -> 100% auto-sweep that clears the last few stray edge/corner blades in one clean flash!
-func complete_all_remaining() -> int:
-	var swept := 0
-	for cy in range(grid_h):
-		for cx in range(grid_w):
-			var idx := cy * grid_w + cx
-			if _mowed[idx] == 0:
-				_mowed[idx] = 1
-				_special[idx] = 0
-				mowed_cells += 1
-				swept += 1
-				_write_cell_pixel(cx, cy)
-	if swept > 0:
-		_state_tex.update(_state_img)
-		_minimap_tex.update(_minimap_img)
-		_dirty_tex = false
-		_dirty_minimap = false
-	return swept
-
-func get_mowed_ratio() -> float:
-	if total_mowable_cells <= 0:
-		return 0.0
-	return clampf(float(mowed_cells) / float(total_mowable_cells), 0.0, 1.0)
 
 func get_mowed_sq_meters() -> float:
 	return float(mowed_cells) * 0.08
 
 func _process(delta: float) -> void:
-	if _dirty_tex:
-		_tex_upload_accum += delta
-		if _tex_upload_accum >= 0.033:
-			_state_tex.update(_state_img)
-			_dirty_tex = false
-			_tex_upload_accum = 0.0
-	if _dirty_minimap:
-		_minimap_upload_accum += delta
-		if _minimap_upload_accum >= 0.10:
-			_minimap_tex.update(_minimap_img)
-			_dirty_minimap = false
-			_minimap_upload_accum = 0.0
-
-func _rebuild_all_images() -> void:
-	for cy in range(grid_h):
-		for cx in range(grid_w):
-			_write_cell_pixel(cx, cy)
-	_state_tex.update(_state_img)
-	_minimap_tex.update(_minimap_img)
-	_dirty_tex = false
-	_dirty_minimap = false
-
-func _write_cell_pixel(cx: int, cy: int) -> void:
-	var idx := cy * grid_w + cx
-	var m := _mowed[idx]
-	var sp := _special[idx]
-
-	var r_val := 1.0 if m == 1 else 0.0
-	var g_val := 0.5 if sp == 1 else (1.0 if sp == 2 else 0.0)
-	var b_val := 1.0 if m == 2 else 0.0
-	_state_img.set_pixel(cx, cy, Color(r_val, g_val, b_val, 1.0))
-
-	var mc: Color
-	if m == 2:
-		mc = Color(0.36, 0.30, 0.24, 1.0)
-	elif m == 1:
-		mc = Color(0.76, 0.74, 0.32, 1.0) if yard_theme == 1 else Color(0.54, 0.82, 0.34, 1.0)
-	elif sp == 1:
-		mc = Color(1.0, 0.84, 0.16, 1.0)
-	elif sp == 2:
-		mc = Color(1.0, 0.36, 0.72, 1.0)
-	else:
-		mc = Color(0.46, 0.45, 0.14, 1.0) if yard_theme == 1 else Color(0.16, 0.45, 0.19, 1.0)
-	_minimap_img.set_pixel(cx, cy, mc)
-
-func _draw() -> void:
-	var bg_col := Color(0.32, 0.48, 0.24)
-	if yard_theme == 1:
-		bg_col = Color(0.44, 0.44, 0.20)
-	elif yard_theme == 2:
-		bg_col = Color(0.24, 0.49, 0.34)
-	var outer := Rect2(-BORDER_PAD * 3.0, -BORDER_PAD * 3.0, field_size.x + BORDER_PAD * 6.0, field_size.y + BORDER_PAD * 6.0)
-	draw_rect(outer, bg_col)
-
-	var path_rect := Rect2(-26.0, -26.0, field_size.x + 52.0, field_size.y + 52.0)
-	draw_rect(path_rect, Color(0.68, 0.58, 0.42))
-	draw_rect(Rect2(-12.0, -12.0, field_size.x + 24.0, field_size.y + 24.0), Color(0.56, 0.45, 0.31))
-	draw_rect(Rect2(Vector2.ZERO, field_size), Color(0.18, 0.48, 0.19))
-
-	# Wooden garden fence framing the yard
-	var fence_col := Color(0.56, 0.37, 0.20)
-	var fence_hi := Color(0.70, 0.50, 0.30)
-	var post_col := Color(0.44, 0.27, 0.13)
-	var pad := 8.0
-	var tl := Vector2(-pad, -pad)
-	var tr := Vector2(field_size.x + pad, -pad)
-	var br := Vector2(field_size.x + pad, field_size.y + pad)
-	var bl := Vector2(-pad, field_size.y + pad)
-
-	draw_line(tl, tr, fence_col, 11.0)
-	draw_line(tr, br, fence_col, 11.0)
-	draw_line(br, bl, fence_col, 11.0)
-	draw_line(bl, tl, fence_col, 11.0)
-
-	draw_line(tl, tr, fence_hi, 4.0)
-	draw_line(tr, br, fence_hi, 4.0)
-	draw_line(br, bl, fence_hi, 4.0)
-	draw_line(bl, tl, fence_hi, 4.0)
-
-	var step := 64.0
-	var x := -pad
-	while x <= field_size.x + pad + 1.0:
-		_draw_post(Vector2(x, -pad), post_col, fence_hi)
-		_draw_post(Vector2(x, field_size.y + pad), post_col, fence_hi)
-		x += step
-	var y := -pad + step
-	while y < field_size.y + pad - 1.0:
-		_draw_post(Vector2(-pad, y), post_col, fence_hi)
-		_draw_post(Vector2(field_size.x + pad, y), post_col, fence_hi)
-		y += step
-
-func _draw_post(p: Vector2, base_col: Color, hi_col: Color) -> void:
-	draw_rect(Rect2(p - Vector2(8.0, 8.0), Vector2(16.0, 16.0)), base_col)
-	draw_rect(Rect2(p - Vector2(5.5, 5.5), Vector2(9.0, 9.0)), hi_col)
+	_tex_upload_accum += delta
+	if _tex_upload_accum < 0.045:
+		return
+	_tex_upload_accum = 0.0
+	if _dirty_chunks.is_empty():
+		return
+	for cc in _dirty_chunks.keys():
+		if _chunks.has(cc):
+			var ch: Dictionary = _chunks[cc]
+			(ch["tex"] as ImageTexture).update(ch["img"] as Image)
+			ch["dirty"] = false
+	_dirty_chunks.clear()

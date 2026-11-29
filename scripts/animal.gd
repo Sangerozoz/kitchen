@@ -5,11 +5,19 @@ enum AnimalType { SHEEP, DOG, PIG }
 
 signal interfered_with_mower(animal: LawnAnimal, kind: AnimalType, push_dir: Vector2)
 signal spawned_mud(pos: Vector2)
+signal boss_regrow_step(pos: Vector2, rad: float)
+signal boss_departed(animal: LawnAnimal, survived_unhit: bool)
 
 var animal_type: AnimalType = AnimalType.SHEEP
 var bounds: Rect2 = Rect2(60, 60, 900, 1400)
 var mower_ref: Node2D = null
 var preview_mode: bool = false
+var is_giant_boss: bool = false
+var is_stampede: bool = false
+var stampede_dir: Vector2 = Vector2.RIGHT
+var _special_life: float = 10.0
+var _boss_regrow_accum: float = 0.0
+var _boss_hit_player: bool = false
 
 var _state: String = "wander" # wander, pause, chase, flee
 var _state_timer: float = 2.0
@@ -42,10 +50,36 @@ func setup(a_type: AnimalType, pos: Vector2, play_bounds: Rect2, mower: Node2D) 
 		AnimalType.PIG:
 			_body_radius = 18.0
 
+func setup_giant_boss(pos: Vector2, mower: Node2D, dur: float = 10.0) -> void:
+	animal_type = AnimalType.DOG
+	is_giant_boss = true
+	position = pos
+	bounds = Rect2(-9e6, -9e6, 18e6, 18e6)
+	mower_ref = mower
+	_body_radius = 48.0
+	_special_life = dur
+	_boss_regrow_accum = 0.0
+	_boss_hit_player = false
+	_alert_timer = dur
+	_move_dir = (mower.global_position - pos).normalized() if is_instance_valid(mower) else Vector2.RIGHT
+	_facing = _move_dir.angle()
+
+func setup_stampede_sheep(pos: Vector2, dir: Vector2, mower: Node2D) -> void:
+	animal_type = AnimalType.SHEEP
+	is_stampede = true
+	stampede_dir = dir.normalized()
+	position = pos
+	bounds = Rect2(-9e6, -9e6, 18e6, 18e6)
+	mower_ref = mower
+	_body_radius = 22.0
+	_special_life = 5.5
+	_move_dir = stampede_dir
+	_facing = _move_dir.angle()
+
 func _ready() -> void:
 	collision_layer = 4
-	collision_mask = 2 # Collide with rocks & trees only
-	z_index = 22
+	collision_mask = 0 if (is_giant_boss or is_stampede) else 2 # Special events thunder cleanly across!
+	z_index = 28 if is_giant_boss else 22
 	add_to_group("animals")
 
 	var col := CollisionShape2D.new()
@@ -104,7 +138,27 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
-	if preview_mode:
+	if is_giant_boss:
+		_special_life -= delta
+		if _special_life <= 0.0:
+			boss_departed.emit(self, not _boss_hit_player)
+			queue_free()
+			return
+		_boss_regrow_accum += delta
+		if _boss_regrow_accum >= 0.14:
+			_boss_regrow_accum = 0.0
+			boss_regrow_step.emit(global_position, _body_radius * 0.95)
+		if dist_to_mower > 8.0:
+			_move_dir = _move_dir.lerp(to_mower.normalized(), minf(delta * 4.2, 1.0)).normalized()
+		speed = 192.0
+	elif is_stampede:
+		_special_life -= delta
+		if _special_life <= 0.0:
+			queue_free()
+			return
+		_move_dir = stampede_dir
+		speed = 248.0
+	elif preview_mode:
 		speed = _update_peaceful_wander(dist_to_mower, to_mower)
 	else:
 		match animal_type:
@@ -143,12 +197,15 @@ func _physics_process(delta: float) -> void:
 	if not preview_mode and _hit_cooldown <= 0.0 and is_instance_valid(mower_ref):
 		var contact_dist := _body_radius + 20.0
 		if dist_to_mower < contact_dist:
-			_hit_cooldown = 2.0
+			_hit_cooldown = 1.8 if is_giant_boss else 2.0
+			if is_giant_boss:
+				_boss_hit_player = true
 			var push_dir := to_mower.normalized() if dist_to_mower > 0.1 else Vector2.RIGHT
 			interfered_with_mower.emit(self, animal_type, push_dir)
-			_state = "flee"
-			_state_timer = 1.6
-			_move_dir = (-push_dir).rotated(randf_range(-0.5, 0.5)).normalized()
+			if not is_giant_boss and not is_stampede:
+				_state = "flee"
+				_state_timer = 1.6
+				_move_dir = (-push_dir).rotated(randf_range(-0.5, 0.5)).normalized()
 
 	_redraw_accum += delta
 	if _redraw_accum >= 0.033:
@@ -256,13 +313,21 @@ func get_minimap_color() -> Color:
 func _draw() -> void:
 	var hop := absf(sin(_walk_cycle)) * 3.8 if velocity.length() > 8.0 else 0.0
 	var squash := 1.0 + 0.07 * sin(_walk_cycle * 2.0) if velocity.length() > 8.0 else 1.0
-	# Soft shadow
+	# Soft shadow (+ fierce pulsing danger aura for Giant Boss Dog!)
+	if is_giant_boss:
+		var pulse := 1.0 + 0.10 * sin(Time.get_ticks_msec() * 0.015)
+		draw_circle(Vector2.ZERO, _body_radius * 1.38 * pulse, Color(1.0, 0.16, 0.12, 0.24))
+		draw_arc(Vector2.ZERO, _body_radius * 1.38 * pulse, 0.0, TAU, 32, Color(1.0, 0.28, 0.18, 0.88), 4.2, false)
+	elif is_stampede:
+		# Dust puff behind charging migration sheep
+		draw_circle(-_move_dir * 20.0, 12.0, Color(0.92, 0.86, 0.72, 0.45))
 	draw_circle(Vector2(2.5, 6.5), _body_radius * 1.02, Color(0.05, 0.12, 0.05, 0.30))
 
 	if _sprite_tex != null:
 		var sz := _body_radius * 2.75
+		var tint := Color(1.0, 0.78, 0.72) if is_giant_boss else Color.WHITE
 		draw_set_transform(Vector2(0.0, -hop), _facing + PI * 0.5, Vector2(1.0 / squash, squash))
-		draw_texture_rect(_sprite_tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false, Color.WHITE)
+		draw_texture_rect(_sprite_tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false, tint)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if _alert_timer > 0.0:
 			var bx := Vector2(0.0, -_body_radius - 16.0)
