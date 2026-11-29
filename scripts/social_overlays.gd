@@ -30,20 +30,6 @@ var _lb_gap_lbl: Label
 var _lb_list_vbox: VBoxContainer
 var _lb_native_btn: Button
 
-const SEASON_BOTS := [
-	{"name": "青龙剑仙", "score": 128600},
-	{"name": "星穹割草王", "score": 94200},
-	{"name": "熔岩暴龙骑士", "score": 71500},
-	{"name": "满屏花海制造机", "score": 53800},
-	{"name": "雷霆极速侠", "score": 38400},
-	{"name": "彩虹漂移手", "score": 26900},
-	{"name": "草坪清道夫", "score": 18200},
-	{"name": "向日葵收割者", "score": 12400},
-	{"name": "公园小旋风", "score": 8100},
-	{"name": "悠闲割草匠", "score": 4600},
-	{"name": "新手小红车", "score": 2100},
-]
-
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -72,6 +58,14 @@ func open_leaderboard(prog: ProgressManager) -> void:
 	if _signin_root != null:
 		_signin_root.visible = false
 	if OS.has_feature("web"):
+		if _progress != null and _progress.best_score > 0:
+			JavaScriptBridge.eval("window.__TapLeaderboardBridge && window.__TapLeaderboardBridge.submitScore(%d)" % _progress.best_score)
+		var ready_v = JavaScriptBridge.eval("window.__TapLeaderboardBridge ? window.__TapLeaderboardBridge.isCloudReady() : false")
+		if bool(ready_v):
+			# Option A: Launch TapTap's official native full-server Leaderboard UI directly!
+			var res = JavaScriptBridge.eval("window.__TapLeaderboardBridge.openNativeUI()")
+			if String(res) == "opened":
+				return
 		JavaScriptBridge.eval("window.__TapLeaderboardBridge && window.__TapLeaderboardBridge.refreshScores()")
 	_lb_root.visible = true
 	refresh_leaderboard()
@@ -352,13 +346,17 @@ func _build_leaderboard_ui() -> void:
 	_lb_gap_lbl = _make_lbl("打完一局即可上榜冲击更高名次！", 17, Color(0.50, 0.32, 0.12))
 	mv.add_child(_lb_gap_lbl)
 
-	# Scrollable Ranking List
+	# Scrollable Ranking List (touch-friendly vertical drag!)
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.scroll_deadzone = 6
 	vb.add_child(sc)
 
 	_lb_list_vbox = VBoxContainer.new()
 	_lb_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lb_list_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
 	_lb_list_vbox.add_theme_constant_override("separation", 8)
 	sc.add_child(_lb_list_vbox)
 
@@ -396,48 +394,67 @@ func refresh_leaderboard() -> void:
 			if parsed is Array and not (parsed as Array).is_empty():
 				for it in (parsed as Array):
 					if it is Dictionary:
-						rows.append({"name": String(it.get("name", "玩家")), "score": int(it.get("score", 0)), "is_me": false})
+						rows.append({
+							"name": String(it.get("name", "玩家")),
+							"score": int(it.get("score", 0)),
+							"rank": int(it.get("rank", rows.size() + 1)),
+							"is_me": false,
+						})
 
 	_lb_native_btn.visible = cloud_ready
 
-	if rows.is_empty():
-		for b in SEASON_BOTS:
-			rows.append({"name": String(b["name"]), "score": int(b["score"]), "is_me": false})
-		rows.append({"name": "我（当前纪录）", "score": _progress.best_score, "is_me": true})
-		rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			if int(a["score"]) == int(b["score"]):
-				return bool(a["is_me"])
-			return int(a["score"]) > int(b["score"])
-		)
-
-	var my_rank := rows.size()
-	var next_target_name := ""
-	var next_target_gap := 0
-	for i in range(rows.size()):
-		if bool(rows[i].get("is_me", false)):
-			my_rank = i + 1
-			if i > 0:
-				next_target_name = String(rows[i - 1]["name"])
-				next_target_gap = maxi(1, int(rows[i - 1]["score"]) - _progress.best_score)
-			break
-
 	var my_tier := _score_rank_tier(_progress.best_score)
-	_lb_my_rank_lbl.text = "我的排名：第 %d 名 · %s" % [my_rank, my_tier]
 	_lb_my_score_lbl.text = "%d 分" % _progress.best_score
-	if _progress.best_score <= 0:
-		_lb_gap_lbl.text = "完成首局割草即可记录成绩并冲击榜单！"
-	elif next_target_name == "":
-		_lb_gap_lbl.text = "太强了！你已稳居本赛季草坪榜第 1 名！"
-	else:
-		_lb_gap_lbl.text = "再多拿 %d 分即可超越「%s」！" % [next_target_gap, next_target_name]
+	if rows.is_empty():
+		_lb_my_rank_lbl.text = "历史最高 · %s 级" % my_tier
+		if cloud_ready:
+			_lb_gap_lbl.text = "点击下方按钮查看 TapTap 官方全服实时排行榜！"
+		else:
+			_lb_gap_lbl.text = "在 TapTap App 内游玩可同步全服真实排行榜！"
+
+		# Real personal record entry only (NO fake bot rows!)
+		var empty_p := PanelContainer.new()
+		empty_p.mouse_filter = Control.MOUSE_FILTER_PASS
+		var esb := StyleBoxFlat.new()
+		esb.bg_color = Color(0.98, 0.96, 0.89)
+		esb.border_color = Color(0.88, 0.82, 0.66)
+		esb.set_border_width_all(2)
+		esb.set_corner_radius_all(18)
+		esb.content_margin_left = 18
+		esb.content_margin_right = 18
+		esb.content_margin_top = 24
+		esb.content_margin_bottom = 24
+		empty_p.add_theme_stylebox_override("panel", esb)
+		_lb_list_vbox.add_child(empty_p)
+
+		var ev := VBoxContainer.new()
+		ev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ev.add_theme_constant_override("separation", 10)
+		empty_p.add_child(ev)
+
+		var e_title := _make_lbl("已接入 TapTap 官方全服榜", 22, Color(0.32, 0.16, 0.02))
+		e_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		e_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ev.add_child(e_title)
+
+		var e_desc := _make_lbl("每局结束将自动上传你的真实最高分至 TapTap「草坪最高分榜」。\n当前为本地预览环境，请在 TapTap App 内查看实时全服排名。", 18, Color(0.46, 0.30, 0.12))
+		e_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		e_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		e_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ev.add_child(e_desc)
+		return
+
+	_lb_my_rank_lbl.text = "历史最高 · %s 级" % my_tier
+	_lb_gap_lbl.text = "已同步 TapTap「草坪最高分榜」实时前 %d 名" % rows.size()
 
 	for i in range(rows.size()):
 		var r: Dictionary = rows[i]
-		var rank_i := i + 1
+		var rank_i := int(r.get("rank", i + 1))
 		var is_me := bool(r.get("is_me", false))
 		var sc_val := int(r["score"])
 
 		var row_p := PanelContainer.new()
+		row_p.mouse_filter = Control.MOUSE_FILTER_PASS
 		var rsb := StyleBoxFlat.new()
 		rsb.bg_color = Color(1.0, 0.94, 0.72) if is_me else Color(0.98, 0.96, 0.89)
 		rsb.border_color = Color(0.94, 0.56, 0.06) if is_me else Color(0.88, 0.82, 0.66)
@@ -445,30 +462,35 @@ func refresh_leaderboard() -> void:
 		rsb.set_corner_radius_all(14)
 		rsb.content_margin_left = 10
 		rsb.content_margin_right = 12
-		rsb.content_margin_top = 7
-		rsb.content_margin_bottom = 7
+		rsb.content_margin_top = 9
+		rsb.content_margin_bottom = 9
 		row_p.add_theme_stylebox_override("panel", rsb)
 		_lb_list_vbox.add_child(row_p)
 
 		var rh := HBoxContainer.new()
+		rh.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rh.add_theme_constant_override("separation", 8)
 		row_p.add_child(rh)
 
 		var rk_col := Color(0.92, 0.52, 0.04) if rank_i == 1 else (Color(0.46, 0.54, 0.62) if rank_i == 2 else (Color(0.72, 0.42, 0.16) if rank_i == 3 else Color(0.48, 0.36, 0.22)))
 		var rk_lbl := _make_lbl("#%d" % rank_i, 21, rk_col)
 		rk_lbl.custom_minimum_size = Vector2(46, 0)
+		rk_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rh.add_child(rk_lbl)
 
 		var nm_lbl := _make_lbl(String(r["name"]), 20, Color(0.28, 0.14, 0.02))
 		nm_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rh.add_child(nm_lbl)
 
 		var tier_lbl := _make_lbl(_score_rank_tier(sc_val), 17, Color(0.56, 0.24, 0.86))
 		tier_lbl.custom_minimum_size = Vector2(44, 0)
 		tier_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tier_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rh.add_child(tier_lbl)
 
 		var sc_lbl := _make_lbl("%d" % sc_val, 21, Color(0.88, 0.38, 0.04))
+		sc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rh.add_child(sc_lbl)
 
 func _make_lbl(txt: String, sz: int, col: Color) -> Label:

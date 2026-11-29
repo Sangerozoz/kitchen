@@ -101,6 +101,9 @@ func _ready() -> void:
 	_hud.show_title(_progress.best_score, _progress.coins, _progress.has_any_affordable_upgrade())
 	_hud.set_signin_red_dot(_progress.can_claim_signin_today())
 	_refresh_title_map_ui()
+	# Sync existing local high score once to TapTap Cloud Leaderboard on launch
+	if OS.has_feature("web") and _progress.best_score > 0:
+		JavaScriptBridge.eval("window.__TapLeaderboardBridge && window.__TapLeaderboardBridge.submitScore(%d)" % _progress.best_score)
 
 func _build_scene_nodes() -> void:
 	_sfx = SfxManager.new()
@@ -291,6 +294,9 @@ func _return_to_title() -> void:
 	_hud.show_title(_progress.best_score, _progress.coins, _progress.has_any_affordable_upgrade())
 	_hud.set_signin_red_dot(_progress.can_claim_signin_today())
 	_refresh_title_map_ui()
+	# Sync existing local high score once to TapTap Cloud Leaderboard on launch
+	if OS.has_feature("web") and _progress.best_score > 0:
+		JavaScriptBridge.eval("window.__TapLeaderboardBridge && window.__TapLeaderboardBridge.submitScore(%d)" % _progress.best_score)
 
 func _on_normal_start_requested() -> void:
 	if state == GameState.TITLE and not _progress.is_map_unlocked(selected_map):

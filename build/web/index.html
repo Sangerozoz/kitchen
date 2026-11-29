@@ -373,13 +373,15 @@
 		};
 	}());
 
-	// TapTap H5 Official Leaderboard Bridge (tap.getLeaderboardManager)
+	// TapTap H5 Official Leaderboard Bridge (tap.getLeaderboardManager — 草坪最高分榜)
 	window.__TAP_LEADERBOARD_CONFIG = window.__TAP_LEADERBOARD_CONFIG || {
-		// 在 TapTap 开发者中心「游戏服务 -> 游戏排行」新建总分降序榜后，将排行榜 ID 填入此处即可自动切换为云端全服榜
-		leaderboardId: ''
+		// 真实公开排行榜 Open ID（TapTap 后台 ID: 23924，草坪最高分榜，保留历史最高分降序，已公开发布）
+		leaderboardId: 'agw096gwl1sqif0q5w'
 	};
 	(function () {
 		var cachedScoresJson = '';
+		var loginAttempted = false;
+
 		function getMgr() {
 			try {
 				if (typeof window.tap !== 'undefined' && window.tap && typeof window.tap.getLeaderboardManager === 'function') {
@@ -391,6 +393,19 @@
 		function getBoardId() {
 			return String((window.__TAP_LEADERBOARD_CONFIG && window.__TAP_LEADERBOARD_CONFIG.leaderboardId) || '').trim();
 		}
+		function tryLoginThen(fn) {
+			if (loginAttempted || typeof window.tap === 'undefined' || !window.tap || typeof window.tap.login !== 'function') {
+				return;
+			}
+			loginAttempted = true;
+			try {
+				window.tap.login({
+					success: function () { fn(); },
+					fail: function () {}
+				});
+			} catch (_e) {}
+		}
+
 		window.__TapLeaderboardBridge = {
 			isCloudReady: function () {
 				return !!(getMgr() && getBoardId());
@@ -398,47 +413,87 @@
 			submitScore: function (score) {
 				var mgr = getMgr();
 				var bid = getBoardId();
-				if (!mgr || !bid || !(score > 0)) return 'local_only';
-				try {
-					var p = mgr.submitScores({ leaderboardId: bid, score: Math.floor(score) });
-					if (p && typeof p.catch === 'function') p.catch(function () {});
-					return 'submitted';
-				} catch (_e) {
-					return 'error';
-				}
+				var intScore = Math.floor(Number(score) || 0);
+				if (!mgr || !bid || !(intScore > 0)) return 'local_only';
+				var doSubmit = function (allowRetry) {
+					try {
+						mgr.submitScores({
+							scores: [{ leaderboardId: bid, score: intScore }],
+							callback: {
+								onSuccess: function (res) {
+									console.log('[TapLeaderboard] submitScores ok:', res);
+								},
+								onFailure: function (code, msg) {
+									console.warn('[TapLeaderboard] submitScores fail:', code, msg);
+									if (allowRetry) {
+										tryLoginThen(function () { doSubmit(false); });
+									}
+								}
+							}
+						});
+					} catch (e) {
+						console.warn('[TapLeaderboard] submitScores error:', e);
+					}
+				};
+				doSubmit(true);
+				return 'submitted';
 			},
 			openNativeUI: function () {
 				var mgr = getMgr();
 				var bid = getBoardId();
 				if (!mgr || !bid) return 'unavailable';
-				try {
-					mgr.openLeaderboard({ leaderboardId: bid });
-					return 'opened';
-				} catch (_e) {
-					return 'error';
-				}
+				var doOpen = function (allowRetry) {
+					try {
+						mgr.openLeaderboard({
+							leaderboardId: bid,
+							collection: 'public',
+							callback: {
+								onSuccess: function (res) {
+									console.log('[TapLeaderboard] openLeaderboard ok:', res);
+								},
+								onFailure: function (code, msg) {
+									console.warn('[TapLeaderboard] openLeaderboard fail:', code, msg);
+									if (allowRetry) {
+										tryLoginThen(function () { doOpen(false); });
+									}
+								}
+							}
+						});
+					} catch (e) {
+						console.warn('[TapLeaderboard] openLeaderboard error:', e);
+					}
+				};
+				doOpen(true);
+				return 'opened';
 			},
 			refreshScores: function () {
 				var mgr = getMgr();
 				var bid = getBoardId();
 				if (!mgr || !bid || typeof mgr.loadLeaderboardScores !== 'function') return 'local_only';
 				try {
-					var p = mgr.loadLeaderboardScores({ leaderboardId: bid, collection: 'PUBLIC', maxResults: 20 });
-					if (p && typeof p.then === 'function') {
-						p.then(function (res) {
-							var list = (res && (res.scores || res.list || res.data)) || [];
-							var rows = [];
-							for (var i = 0; i < list.length; i++) {
-								var it = list[i] || {};
-								rows.push({
-									name: String(it.userName || it.nickname || (it.user && it.user.name) || ('玩家' + (i + 1))),
-									score: Number(it.score || it.rawScore || 0),
-									rank: Number(it.rank || (i + 1))
-								});
+					mgr.loadLeaderboardScores({
+						leaderboardId: bid,
+						collection: 'public',
+						limit: 50,
+						callback: {
+							onSuccess: function (res) {
+								var list = (res && (res.scores || res.list || res.data)) || [];
+								var rows = [];
+								for (var i = 0; i < list.length; i++) {
+									var it = list[i] || {};
+									rows.push({
+										name: String(it.userName || it.nickname || (it.user && it.user.name) || ('玩家' + (i + 1))),
+										score: Number(it.rawScore || it.score || 0),
+										rank: Number(it.rank || (i + 1))
+									});
+								}
+								cachedScoresJson = JSON.stringify(rows);
+							},
+							onFailure: function (code, msg) {
+								console.warn('[TapLeaderboard] loadLeaderboardScores fail:', code, msg);
 							}
-							cachedScoresJson = JSON.stringify(rows);
-						}).catch(function () {});
-					}
+						}
+					});
 					return 'loading';
 				} catch (_e) {
 					return 'error';
@@ -450,7 +505,7 @@
 		};
 	}());
 	(function () {
-		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":10428768,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+		const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":10435616,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 		const GODOT_THREADS_ENABLED = false;
 		const statusOverlay = document.getElementById('status');
 		const barFill = document.getElementById('bar-fill');

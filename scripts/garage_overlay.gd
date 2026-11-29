@@ -425,11 +425,15 @@ func _build_ui() -> void:
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	sc.scroll_deadzone = 6
 	grid_panel.add_child(sc)
 
 	_skins_grid = GridContainer.new()
 	_skins_grid.columns = 3
 	_skins_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skins_grid.mouse_filter = Control.MOUSE_FILTER_PASS
 	_skins_grid.add_theme_constant_override("h_separation", 8)
 	_skins_grid.add_theme_constant_override("v_separation", 10)
 	sc.add_child(_skins_grid)
@@ -526,6 +530,7 @@ func _refresh_skins_list() -> void:
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.mouse_filter = Control.MOUSE_FILTER_PASS
 		var csb := StyleBoxFlat.new()
 		csb.bg_color = Color(0.92, 0.99, 0.90) if equipped else (Color(0.96, 0.92, 1.0) if is_prev else Color(1.0, 0.97, 0.88))
 		csb.border_color = Color(0.20, 0.74, 0.30) if equipped else (Color(0.58, 0.32, 0.98) if is_prev else c1.lerp(Color(0.84, 0.76, 0.60), 0.35))
