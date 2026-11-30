@@ -781,6 +781,12 @@ func _make_pause_btn(txt: String, bg: Color, border: Color, font_col: Color) -> 
 	b.add_theme_stylebox_override("pressed", p)
 	return b
 
+func get_skill_icon(icon_key: String) -> Texture2D:
+	return _rogue_icon_cache.get(icon_key, null) as Texture2D
+
+func get_cute_font() -> Font:
+	return _cute_font
+
 func _build_roguelite_overlay(root: Control) -> void:
 	_rogue_icon_cache = {
 		"blade": load("res://assets/sprites/icon_blade.png"),

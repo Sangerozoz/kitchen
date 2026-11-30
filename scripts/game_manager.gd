@@ -1007,15 +1007,16 @@ func _process(delta: float) -> void:
 			if fl.try_collect(_mower.global_position, active_cut_r * 0.76):
 				_flowers.remove_at(i)
 
-	# 3. Rainbow Turbo Boost pickup collection (+ Magnet / Blackhole pull!)
+	# 3. Rainbow Turbo Boost & Boss Skill Loot pickup collection (+ Magnet / Blackhole pull!)
 	for i in range(_boost_pickups.size() - 1, -1, -1):
 		var bp := _boost_pickups[i]
 		if not is_instance_valid(bp):
 			_boost_pickups.remove_at(i)
 		else:
-			if pull_r > 0.0:
+			var bp_pull_r := maxf(pull_r, 165.0) if (bp.skill_id != "" and bp.collect_grace <= 0.0) else pull_r
+			if bp_pull_r > 0.0 and bp.collect_grace <= 0.0:
 				var d_bp := bp.global_position.distance_to(_mower.global_position)
-				if d_bp < pull_r and d_bp > 8.0:
+				if d_bp < bp_pull_r and d_bp > 8.0:
 					bp.global_position = bp.global_position.move_toward(_mower.global_position, pull_spd * delta)
 			if bp.try_collect(_mower.global_position, active_cut_r * 0.76):
 				_boost_pickups.remove_at(i)
@@ -1743,6 +1744,14 @@ func _on_flower_collected(flower: SpecialFlower) -> void:
 
 func _on_boost_pickup_collected(pickup: BoostPickup) -> void:
 	var world_pos := pickup.global_position
+	if pickup.skill_id != "":
+		var msg := _apply_single_roguelite_upgrade(pickup.skill_id)
+		score += 150
+		_sfx.play_star(2)
+		_mower.spawn_burst(world_pos, 20, pickup.skill_accent, 210.0)
+		_spawn_floating_text("获得技能: %s" % msg, world_pos + Vector2(0, -34), pickup.skill_accent.lightened(0.32), 25, 1.3)
+		_update_hud_frame(true)
+		return
 	var b_dur := BOOST_DURATION + _run_boost_dur_bonus
 	_mower.activate_boost(b_dur, maxf(12.0, b_dur + 4.0))
 	score += 100
@@ -2006,23 +2015,98 @@ func _trigger_giant_boss_dog() -> void:
 		_on_boss_tail_swipe(origin, dir, rad, half_angle, boss)
 	)
 	boss.boss_departed.connect(func(a: LawnAnimal, survived_unhit: bool) -> void:
+		var bpos := a.global_position if is_instance_valid(a) else _mower.global_position
 		_animals.erase(a)
 		if state == GameState.PLAYING:
-			if survived_unhit:
-				score += 1500
-				_round_bonus_coins += 60
-				_run_exp += 45.0 * _run_exp_mult
-				_sfx.play_star(2)
-				_mower.spawn_burst(_mower.global_position, 24, Color(1.0, 0.92, 0.24), 230.0)
-				_spawn_floating_text("完美躲过巨犬 +1500分 +60金!", _mower.global_position + Vector2(0, -46), Color(1.0, 0.92, 0.24), 27, 1.45)
-				_hud.show_toast("完美躲过巨型暴走犬！奖励 +1500分 +60金！", true)
-			else:
-				score += 300
-				_sfx.play_star(1)
-				_spawn_floating_text("巨犬撤退 +300分!", _mower.global_position + Vector2(0, -42), Color(0.98, 0.96, 0.80), 24, 1.2)
+			_spawn_boss_departure_loot(bpos, survived_unhit)
 	)
 	_world_objects.add_child(boss)
 	_animals.append(boss)
+
+func _spawn_boss_departure_loot(boss_pos: Vector2, survived_unhit: bool) -> void:
+	# Keep loot explosion visibly inside the player's screen so skills & coins are easy to scoop up!
+	var drop_origin := boss_pos
+	var to_boss := boss_pos - _mower.global_position
+	if to_boss.length() > 240.0:
+		drop_origin = _mower.global_position + to_boss.normalized() * 195.0
+
+	var skill_count := 3 if survived_unhit else 2
+	var coin_count := 12 if survived_unhit else 8
+	var coin_val := 8 if survived_unhit else 6
+	var direct_coins := 60 if survived_unhit else 30
+
+	# Build distinct random skill reward pool (guarantee >= 1 Epic/Legendary skill!)
+	var high_tier: Array[String] = []
+	var normal_pool: Array[String] = []
+	for key in SKILL_CATALOG.keys():
+		var cid := String(key)
+		var def: Dictionary = SKILL_CATALOG[cid]
+		var is_timed := bool(def.get("is_timed", false))
+		if not is_timed:
+			var cur_lv := int(_run_picks.get(cid, 0))
+			if cur_lv >= int(def.get("max_lv", 10)):
+				continue
+		var rar := String(def.get("rarity", "common"))
+		if rar == "epic" or rar == "legendary":
+			high_tier.append(cid)
+		else:
+			normal_pool.append(cid)
+	high_tier.shuffle()
+	normal_pool.shuffle()
+
+	var picked_skills: Array[String] = []
+	if not high_tier.is_empty():
+		picked_skills.append(high_tier.pop_front())
+	var combined: Array[String] = []
+	combined.append_array(normal_pool)
+	combined.append_array(high_tier)
+	combined.shuffle()
+	while picked_skills.size() < skill_count and not combined.is_empty():
+		var nxt := String(combined.pop_front())
+		if not (nxt in picked_skills):
+			picked_skills.append(nxt)
+
+	# Burst glowing Skill Loot Orbs radially outward!
+	var base_ang := randf() * TAU
+	var cute_f := _hud.get_cute_font()
+	for i in range(picked_skills.size()):
+		var cid := picked_skills[i]
+		var def: Dictionary = SKILL_CATALOG[cid]
+		var ang := base_ang + float(i) * (TAU / float(maxi(picked_skills.size(), 1))) + randf_range(-0.22, 0.22)
+		var launch_v := Vector2(cos(ang), sin(ang)) * randf_range(175.0, 235.0)
+		var bp := BoostPickup.new()
+		bp.setup_skill_drop(
+			drop_origin,
+			cid,
+			String(def.get("title", "随机技能")),
+			def.get("accent", Color(1.0, 0.78, 0.16)),
+			_hud.get_skill_icon(String(def.get("icon", cid))),
+			cute_f,
+			launch_v,
+			22.0
+		)
+		bp.collected.connect(_on_boost_pickup_collected)
+		bp.expired.connect(func(p: BoostPickup) -> void: _boost_pickups.erase(p))
+		_world_objects.add_child(bp)
+		_boost_pickups.append(bp)
+
+	# Burst physical golden coins onto the lawn + direct bonus coins & score!
+	_scatter_dropped_coins(drop_origin, coin_count, coin_val, 14.0)
+	_round_bonus_coins += direct_coins
+	_shake_intensity = maxf(_shake_intensity, 9.0)
+	_mower.spawn_burst(drop_origin, 30, Color(1.0, 0.90, 0.22), 260.0)
+	_sfx.play_star(2)
+
+	if survived_unhit:
+		score += 1500
+		_run_exp += 45.0 * _run_exp_mult
+		_spawn_floating_text("完美躲过巨犬! 爆出%d技能+%d金!" % [picked_skills.size(), direct_coins], drop_origin + Vector2(0, -56), Color(1.0, 0.92, 0.24), 27, 1.55)
+		_hud.show_toast("完美躲过巨型暴走犬！爆出 %d 个随机技能 + 满地金币！" % picked_skills.size(), true)
+	else:
+		score += 400
+		_run_exp += 25.0 * _run_exp_mult
+		_spawn_floating_text("巨犬退散! 掉落%d技能+%d金!" % [picked_skills.size(), direct_coins], drop_origin + Vector2(0, -52), Color(1.0, 0.94, 0.36), 25, 1.4)
+		_hud.show_toast("巨犬撤退！掉落 %d 个随机技能 + 奖励金币，快去捡！" % picked_skills.size(), true)
 
 func _on_boss_rampage_step(pos: Vector2, rad: float) -> void:
 	if state != GameState.PLAYING:
@@ -2142,7 +2226,7 @@ func _on_boss_tail_swipe(origin: Vector2, dir: Vector2, rad: float, half_angle: 
 		var push_d := m_rel.normalized() if m_dist > 1.0 else fwd
 		_apply_boss_slam_to_mower(push_d, true, boss)
 
-func _scatter_dropped_coins(origin: Vector2, count: int, value_each: int) -> void:
+func _scatter_dropped_coins(origin: Vector2, count: int, value_each: int, life_dur: float = 8.5) -> void:
 	for i in range(count):
 		var a := float(i) * (TAU / float(maxi(count, 1))) + randf_range(-0.28, 0.28)
 		var spd := randf_range(155.0, 265.0)
@@ -2150,7 +2234,7 @@ func _scatter_dropped_coins(origin: Vector2, count: int, value_each: int) -> voi
 			"pos": origin + Vector2(cos(a), sin(a)) * 18.0,
 			"vel": Vector2(cos(a), sin(a)) * spd,
 			"val": value_each,
-			"life": 8.5,
+			"life": life_dur,
 			"grace": 0.45,
 		})
 	if _dropped_coins_layer != null:
