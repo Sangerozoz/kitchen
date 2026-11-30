@@ -1995,6 +1995,13 @@ func _trigger_giant_boss_dog() -> void:
 	boss.interfered_with_mower.connect(_on_animal_interfered)
 	boss.boss_rampage_step.connect(_on_boss_rampage_step)
 	boss.boss_tail_windup.connect(_on_boss_tail_windup)
+	boss.boss_ambush_leap.connect(func(lpos: Vector2) -> void:
+		if state == GameState.PLAYING:
+			_sfx.play_dog()
+			_shake_intensity = maxf(_shake_intensity, 9.0)
+			_mower.spawn_burst(lpos, 18, Color(1.0, 0.36, 0.18), 210.0)
+			_spawn_floating_text("巨犬飞扑截击!", lpos + Vector2(0, -64), Color(1.0, 0.34, 0.16), 26, 1.0)
+	)
 	boss.boss_tail_swipe.connect(func(origin: Vector2, dir: Vector2, rad: float, half_angle: float) -> void:
 		_on_boss_tail_swipe(origin, dir, rad, half_angle, boss)
 	)
@@ -2022,6 +2029,9 @@ func _on_boss_rampage_step(pos: Vector2, rad: float) -> void:
 		return
 	if _lawn != null:
 		_lawn.destroy_grass_circle(pos, rad)
+	# Heavy footstep rumble when Giant Boss Dog is breathing down your neck!
+	if is_instance_valid(_mower) and pos.distance_squared_to(_mower.global_position) < 310.0 * 310.0:
+		_shake_intensity = maxf(_shake_intensity, 3.0)
 	# Smash trees & rocks (preserve lakes!)
 	for i in range(_obstacles.size() - 1, -1, -1):
 		var obs: LawnObstacle = _obstacles[i]

@@ -9,6 +9,7 @@ signal boss_regrow_step(pos: Vector2, rad: float)
 signal boss_rampage_step(pos: Vector2, rad: float)
 signal boss_tail_windup(pos: Vector2, dir: Vector2)
 signal boss_tail_swipe(pos: Vector2, dir: Vector2, rad: float, half_angle: float)
+signal boss_ambush_leap(pos: Vector2)
 signal boss_departed(animal: LawnAnimal, survived_unhit: bool)
 signal stampede_graze_step(pos: Vector2, rad: float)
 signal golden_sheep_sheared(animal: LawnAnimal, pos: Vector2)
@@ -194,22 +195,73 @@ func _physics_process(delta: float) -> void:
 			_boss_regrow_accum = 0.0
 			boss_rampage_step.emit(global_position, _body_radius * 1.32)
 
-		# State Machine: chase -> tail_windup (1.0s) -> tail_swipe -> tail_recover (1.15s) -> chase
+		# Live mower speed so Boss ALWAYS keeps relentless pressure (never gets left behind!)
+		var m_spd := 220.0
+		var m_vel := Vector2.ZERO
+		if is_instance_valid(mower_ref):
+			if mower_ref is CharacterBody2D:
+				m_vel = (mower_ref as CharacterBody2D).velocity
+			var m_max = mower_ref.get("max_speed")
+			m_spd = maxf(m_vel.length(), float(m_max) if m_max != null else 220.0)
+
+		# State Machine: chase -> tail_lunge (close gap!) -> tail_windup (1.0s) -> tail_swipe -> tail_recover (1.15s) -> chase
 		if _boss_phase == "chase":
+			# Anti-flee Ambush Leap: if player boosts way off-screen, Boss leaps ahead to cut them off!
+			if dist_to_mower > 720.0 and is_instance_valid(mower_ref):
+				var cut_dir := m_vel.normalized() if m_vel.length() > 40.0 else Vector2.from_angle(randf() * TAU)
+				var flank_ang := randf_range(-0.55, 0.55)
+				global_position = mower_ref.global_position + cut_dir.rotated(flank_ang) * 320.0
+				to_mower = mower_ref.global_position - global_position
+				dist_to_mower = to_mower.length()
+				_move_dir = to_mower.normalized()
+				_facing = _move_dir.angle()
+				boss_ambush_leap.emit(global_position)
+
 			if not _boss_tail_triggers.is_empty() and _special_life <= _boss_tail_triggers[0]:
 				_boss_tail_triggers.pop_front()
+				_boss_recover_punished = false
+				if dist_to_mower > 165.0:
+					# First burst-lunge right into the player's face before swinging tail!
+					_boss_phase = "tail_lunge"
+					_boss_phase_timer = 0.65
+					_move_dir = to_mower.normalized() if dist_to_mower > 4.0 else _move_dir
+					_facing = _move_dir.angle()
+					speed = maxf(520.0, m_spd * 1.65)
+				else:
+					_boss_phase = "tail_windup"
+					_boss_phase_timer = BOSS_TAIL_WINDUP_DUR
+					_boss_tail_dir = to_mower.normalized() if dist_to_mower > 4.0 else _move_dir
+					_move_dir = _boss_tail_dir
+					_facing = _boss_tail_dir.angle()
+					boss_tail_windup.emit(global_position, _boss_tail_dir)
+					speed = 18.0
+			else:
+				if dist_to_mower > 8.0:
+					# Slight lead prediction so straight-line fleeing gets cut off!
+					var aim_pos := mower_ref.global_position + m_vel * clampf(dist_to_mower / 900.0, 0.0, 0.35) if is_instance_valid(mower_ref) else global_position
+					var aim_dir := (aim_pos - global_position).normalized()
+					_move_dir = _move_dir.lerp(aim_dir, minf(delta * 6.5, 1.0)).normalized()
+				# Dynamic rubber-banding speed: NEVER lets the player casually ignore it!
+				if dist_to_mower > 420.0:
+					speed = maxf(460.0, m_spd * 1.55)
+				elif dist_to_mower > 240.0:
+					speed = maxf(325.0, m_spd * 1.24)
+				else:
+					speed = maxf(245.0, m_spd * 1.05)
+		elif _boss_phase == "tail_lunge":
+			_boss_phase_timer -= delta
+			if dist_to_mower > 4.0:
+				_move_dir = _move_dir.lerp(to_mower.normalized(), minf(delta * 10.0, 1.0)).normalized()
+				_facing = _move_dir.angle()
+			speed = maxf(540.0, m_spd * 1.70)
+			if dist_to_mower <= 165.0 or _boss_phase_timer <= 0.0:
 				_boss_phase = "tail_windup"
 				_boss_phase_timer = BOSS_TAIL_WINDUP_DUR
-				_boss_recover_punished = false
 				_boss_tail_dir = to_mower.normalized() if dist_to_mower > 4.0 else _move_dir
 				_move_dir = _boss_tail_dir
 				_facing = _boss_tail_dir.angle()
 				boss_tail_windup.emit(global_position, _boss_tail_dir)
 				speed = 18.0
-			else:
-				if dist_to_mower > 8.0:
-					_move_dir = _move_dir.lerp(to_mower.normalized(), minf(delta * 4.5, 1.0)).normalized()
-				speed = 204.0
 		elif _boss_phase == "tail_windup":
 			_boss_phase_timer -= delta
 			# Slight early tracking during first 35% of windup so player must actually move out!
