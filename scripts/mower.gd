@@ -312,15 +312,30 @@ func apply_sheep_bump(push_dir: Vector2) -> bool:
 	spawn_burst(global_position, 10, Color(0.98, 0.98, 0.94), 140.0)
 	return true
 
-func apply_giant_boss_hit(push_dir: Vector2) -> bool:
-	if is_shield_active():
-		spawn_burst(global_position, 14, Color(0.32, 0.88, 1.0), 180.0)
+func apply_stampede_shove(herd_dir: Vector2) -> bool:
+	if animal_grace_timer > 0.0:
 		return false
-	_knockback_vel = push_dir.normalized() * 540.0
-	rock_stun_timer = maxf(rock_stun_timer, 1.35)
-	dizzy_timer = maxf(dizzy_timer, 1.65)
-	animal_grace_timer = 1.8
-	spawn_burst(global_position, 18, Color(1.0, 0.28, 0.20), 195.0)
+	if is_shield_active():
+		spawn_burst(global_position, 10, Color(0.32, 0.88, 1.0), 160.0)
+		animal_grace_timer = 0.65
+		return false
+	_knockback_vel = herd_dir.normalized() * (460.0 * (0.55 + 0.45 * debuff_mult))
+	rock_stun_timer = maxf(rock_stun_timer, 0.72 * (0.45 + 0.55 * debuff_mult))
+	animal_grace_timer = 0.55
+	spawn_burst(global_position, 12, Color(0.98, 0.96, 0.88), 165.0)
+	return true
+
+func apply_giant_boss_hit(push_dir: Vector2, is_tail_swipe: bool = false) -> bool:
+	if is_shield_active():
+		spawn_burst(global_position, 18, Color(0.32, 0.92, 1.0), 210.0)
+		animal_grace_timer = 1.0
+		return false
+	var force := 780.0 if is_tail_swipe else 640.0
+	_knockback_vel = push_dir.normalized() * force
+	# Heavy engine-stall slowdown + massive launch (distinct from regular little dog dizzy!)
+	rock_stun_timer = maxf(rock_stun_timer, 1.95 if is_tail_swipe else 1.50)
+	animal_grace_timer = 1.45
+	spawn_burst(global_position, 22, Color(1.0, 0.28, 0.16), 230.0)
 	return true
 
 func apply_dog_dizzy(push_dir: Vector2) -> bool:

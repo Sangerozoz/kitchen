@@ -300,6 +300,104 @@ func clear_obstacle_cells(world_pos: Vector2, radius: float) -> void:
 func snap_clear_around_point(world_pos: Vector2, radius: float) -> Dictionary:
 	return mow_circle(world_pos, radius)
 
+## Used by Giant Boss Dog & Stampede Sheep to strip uncut grass bare (NO score/EXP for player!)
+func destroy_grass_circle(world_pos: Vector2, radius: float) -> void:
+	var min_gx := int(floor((world_pos.x - radius) / CELL_SIZE))
+	var max_gx := int(ceil((world_pos.x + radius) / CELL_SIZE))
+	var min_gy := int(floor((world_pos.y - radius) / CELL_SIZE))
+	var max_gy := int(ceil((world_pos.y + radius) / CELL_SIZE))
+	var r2 := radius * radius
+	var min_cx := int(floor(float(min_gx) / float(CHUNK_CELLS)))
+	var max_cx := int(floor(float(max_gx) / float(CHUNK_CELLS)))
+	var min_cy := int(floor(float(min_gy) / float(CHUNK_CELLS)))
+	var max_cy := int(floor(float(max_gy) / float(CHUNK_CELLS)))
+
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var cc := Vector2i(cx, cy)
+			if not _chunks.has(cc):
+				continue
+			var ch: Dictionary = _chunks[cc]
+			var mowed_arr: PackedByteArray = ch["mowed"]
+			var spec_arr: PackedByteArray = ch["special"]
+			var c_gx0 := cx * CHUNK_CELLS
+			var c_gy0 := cy * CHUNK_CELLS
+			var x0 := maxi(min_gx - c_gx0, 0)
+			var x1 := mini(max_gx - c_gx0, CHUNK_CELLS - 1)
+			var y0 := maxi(min_gy - c_gy0, 0)
+			var y1 := mini(max_gy - c_gy0, CHUNK_CELLS - 1)
+			var changed := false
+			for ly in range(y0, y1 + 1):
+				var wy := (float(c_gy0 + ly) + 0.5) * CELL_SIZE
+				var dy := wy - world_pos.y
+				var dy2 := dy * dy
+				var row_off := ly * CHUNK_CELLS
+				for lx in range(x0, x1 + 1):
+					var idx := row_off + lx
+					if mowed_arr[idx] != 0:
+						continue
+					var wx := (float(c_gx0 + lx) + 0.5) * CELL_SIZE
+					var dx := wx - world_pos.x
+					if dx * dx + dy2 <= r2:
+						mowed_arr[idx] = 1
+						spec_arr[idx] = 0
+						_write_chunk_pixel(ch, lx, ly)
+						changed = true
+			if changed:
+				ch["dirty"] = true
+				_dirty_chunks[cc] = true
+
+## Used by Giant Boss Dog's Tail-Whip Shockwave to strip an entire fan sector bare!
+func destroy_grass_sector(origin: Vector2, dir: Vector2, radius: float, half_angle: float) -> void:
+	var fwd := dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
+	var cos_lim := cos(half_angle)
+	var min_gx := int(floor((origin.x - radius) / CELL_SIZE))
+	var max_gx := int(ceil((origin.x + radius) / CELL_SIZE))
+	var min_gy := int(floor((origin.y - radius) / CELL_SIZE))
+	var max_gy := int(ceil((origin.y + radius) / CELL_SIZE))
+	var r2 := radius * radius
+	var min_cx := int(floor(float(min_gx) / float(CHUNK_CELLS)))
+	var max_cx := int(floor(float(max_gx) / float(CHUNK_CELLS)))
+	var min_cy := int(floor(float(min_gy) / float(CHUNK_CELLS)))
+	var max_cy := int(floor(float(max_gy) / float(CHUNK_CELLS)))
+
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			var cc := Vector2i(cx, cy)
+			if not _chunks.has(cc):
+				continue
+			var ch: Dictionary = _chunks[cc]
+			var mowed_arr: PackedByteArray = ch["mowed"]
+			var spec_arr: PackedByteArray = ch["special"]
+			var c_gx0 := cx * CHUNK_CELLS
+			var c_gy0 := cy * CHUNK_CELLS
+			var x0 := maxi(min_gx - c_gx0, 0)
+			var x1 := mini(max_gx - c_gx0, CHUNK_CELLS - 1)
+			var y0 := maxi(min_gy - c_gy0, 0)
+			var y1 := mini(max_gy - c_gy0, CHUNK_CELLS - 1)
+			var changed := false
+			for ly in range(y0, y1 + 1):
+				var wy := (float(c_gy0 + ly) + 0.5) * CELL_SIZE
+				var dy := wy - origin.y
+				var dy2 := dy * dy
+				var row_off := ly * CHUNK_CELLS
+				for lx in range(x0, x1 + 1):
+					var idx := row_off + lx
+					if mowed_arr[idx] != 0:
+						continue
+					var wx := (float(c_gx0 + lx) + 0.5) * CELL_SIZE
+					var dx := wx - origin.x
+					var d2 := dx * dx + dy2
+					if d2 <= r2:
+						if d2 < 256.0 or ((dx * fwd.x + dy * fwd.y) / sqrt(d2)) >= cos_lim:
+							mowed_arr[idx] = 1
+							spec_arr[idx] = 0
+							_write_chunk_pixel(ch, lx, ly)
+							changed = true
+			if changed:
+				ch["dirty"] = true
+				_dirty_chunks[cc] = true
+
 ## Used by Giant Boss Dog to stomp mowed grass back into tall untamed turf!
 func regrow_circle(world_pos: Vector2, radius: float) -> void:
 	var min_gx := int(floor((world_pos.x - radius) / CELL_SIZE))

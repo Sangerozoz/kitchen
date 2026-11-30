@@ -49,6 +49,9 @@ var _planned_boss_dog_time: float = -1.0
 var _stampede_count: int = 0
 var _stampede_times: Array[float] = []
 var _stampede_first_dir: float = 1.0
+var _dropped_coins: Array[Dictionary] = []
+var _dropped_coins_layer: DroppedCoinsLayer = null
+var _boss_destroy_toast_cd: float = 0.0
 
 # Active Battle-Mower Signature Ultimate State (Lightning / Magma / Blade Wave / Starfall!)
 var _ult_type: String = "none"
@@ -120,6 +123,10 @@ func _build_scene_nodes() -> void:
 
 	_world_objects = Node2D.new()
 	add_child(_world_objects)
+
+	_dropped_coins_layer = DroppedCoinsLayer.new()
+	_dropped_coins_layer.z_index = 24
+	add_child(_dropped_coins_layer)
 
 	_mower = Lawnmower.new()
 	_mower.unbounded_mode = true
@@ -340,6 +347,10 @@ func _start_infinite_run() -> void:
 	_stampede_count = 0
 	_stampede_times.clear()
 	_stampede_first_dir = 1.0 if randf() < 0.5 else -1.0
+	_dropped_coins.clear()
+	_boss_destroy_toast_cd = 0.0
+	if _dropped_coins_layer != null:
+		_dropped_coins_layer.set_coins(_dropped_coins)
 	_prune_accum = 0.0
 	var run_num := _progress.record_run_started()
 	_roll_epic_events_for_run(run_num)
@@ -859,6 +870,9 @@ func _process(delta: float) -> void:
 
 	# Tick active Battle-Mower Signature Ultimate (Lightning / Magma / Expanding Blade Wave / Starfall!)
 	var ult_cut := _tick_vehicle_ultimate(delta)
+	_tick_dropped_coins(delta)
+	if _boss_destroy_toast_cd > 0.0:
+		_boss_destroy_toast_cd = maxf(0.0, _boss_destroy_toast_cd - delta)
 
 	if fever_timer > 0.0:
 		fever_timer = maxf(0.0, fever_timer - delta)
@@ -1704,6 +1718,16 @@ func _on_animal_interfered(animal: LawnAnimal, kind: LawnAnimal.AnimalType, push
 	if state != GameState.PLAYING:
 		return
 	if is_instance_valid(animal) and animal.is_giant_boss:
+		# Punish window during panting recovery after Tail-Whip!
+		if animal.is_boss_recovering() and (_mower.is_boosting or _mower.is_smash_active()):
+			animal.mark_boss_punished()
+			_round_bonus_coins += 25
+			score += 250
+			_sfx.play_star(2)
+			_shake_intensity = maxf(_shake_intensity, 8.0)
+			_mower.spawn_burst(animal.global_position, 22, Color(1.0, 0.90, 0.22), 230.0)
+			_spawn_floating_text("趁机反击 +25金!", animal.global_position + Vector2(0, -48), Color(1.0, 0.92, 0.22), 26, 1.1)
+			return
 		if _mower.is_smash_active():
 			animal.knock_flying(-push_dir)
 			_round_bonus_coins += 30
@@ -1711,11 +1735,23 @@ func _on_animal_interfered(animal: LawnAnimal, kind: LawnAnimal.AnimalType, push
 			_sfx.play_star(2)
 			_shake_intensity = maxf(_shake_intensity, 9.0)
 			_mower.spawn_burst(animal.global_position, 22, Color(1.0, 0.88, 0.24), 220.0)
-			_spawn_floating_text("顶开巨犬 +30金!", animal.global_position + Vector2(0, -42), Color(1.0, 0.90, 0.24), 25, 1.1)
-		elif _mower.apply_giant_boss_hit(push_dir):
-			_sfx.play_dog()
-			_shake_intensity = maxf(_shake_intensity, 12.0)
-			_spawn_floating_text("被巨犬撞飞!", _mower.global_position + Vector2(0, -42), Color(1.0, 0.34, 0.24), 26, 1.0)
+			_spawn_floating_text("霸体顶开巨犬 +30金!", animal.global_position + Vector2(0, -42), Color(1.0, 0.90, 0.24), 25, 1.1)
+		else:
+			_apply_boss_slam_to_mower(push_dir, false, animal)
+		return
+	if is_instance_valid(animal) and animal.is_stampede:
+		if _mower.is_smash_active():
+			animal.knock_flying(-push_dir)
+			_round_bonus_coins += 6
+			score += 50
+			_sfx.play_star(0)
+			_shake_intensity = maxf(_shake_intensity, 5.0)
+			_mower.spawn_burst(animal.global_position, 12, Color(1.0, 0.92, 0.30), 170.0)
+			_spawn_floating_text("撞飞羊群 +6金!", animal.global_position + Vector2(0, -28), Color(1.0, 0.92, 0.28), 22)
+		elif _mower.apply_stampede_shove(push_dir):
+			_sfx.play_sheep()
+			_shake_intensity = maxf(_shake_intensity, 9.0)
+			_spawn_floating_text("被羊群冲散!", _mower.global_position + Vector2(0, -36), Color(1.0, 0.90, 0.48), 24)
 		return
 	if _mower.is_smash_active() and is_instance_valid(animal):
 		animal.knock_flying(-push_dir)
@@ -1744,86 +1780,298 @@ func _on_animal_interfered(animal: LawnAnimal, kind: LawnAnimal.AnimalType, push
 				_shake_intensity = maxf(_shake_intensity, 5.5)
 				_spawn_floating_text("打滑!", _mower.global_position + Vector2(0, -34), Color(1.0, 0.72, 0.80), 24)
 
+func _apply_boss_slam_to_mower(push_dir: Vector2, is_tail_swipe: bool, boss: LawnAnimal) -> void:
+	if _mower.apply_giant_boss_hit(push_dir, is_tail_swipe):
+		if is_instance_valid(boss):
+			boss.mark_boss_hit_player()
+		_sfx.play_dog()
+		_shake_intensity = maxf(_shake_intensity, 16.0 if is_tail_swipe else 13.0)
+		var drop_n := 7 if is_tail_swipe else 5
+		var coin_val := 4
+		var lost := mini(_round_bonus_coins, drop_n * coin_val)
+		_round_bonus_coins -= lost
+		if lost < 8:
+			score = maxi(0, score - (150 if is_tail_swipe else 100))
+		_scatter_dropped_coins(_mower.global_position, drop_n, coin_val)
+		var msg := "摆尾重击! 震落金币!" if is_tail_swipe else "巨犬撞飞! 震落金币!"
+		_spawn_floating_text(msg, _mower.global_position + Vector2(0, -48), Color(1.0, 0.28, 0.16), 27, 1.15)
+	else:
+		_sfx.play_star(1)
+		_shake_intensity = maxf(_shake_intensity, 7.0)
+		_spawn_floating_text("护盾弹反巨犬!", _mower.global_position + Vector2(0, -44), Color(0.36, 0.92, 1.0), 26, 1.05)
+
 func _roll_epic_events_for_run(run_num: int) -> void:
 	_stampede_times.clear()
 	_planned_boss_dog_time = -1.0
 
-	# Run 1: Guaranteed 1 surprise epic event (either Sheep Stampede OR Giant Boss Dog) so first-time players immediately experience the thrill!
+	# Run 1: Guaranteed 1 surprise epic event (Golden Sheep Stampede OR Giant Boss Dog)
 	if run_num <= 1:
-		if randf() < 0.52:
-			_stampede_times.append(randf_range(26.0, 52.0))
+		if randf() < 0.50:
+			_stampede_times.append(randf_range(24.0, 50.0))
 		else:
-			_planned_boss_dog_time = randf_range(32.0, 56.0)
+			_planned_boss_dog_time = randf_range(30.0, 54.0)
 		return
 
-	# Run 2+: Truly unpredictable per-run mix — not guaranteed every run, random type, random timestamp & direction!
-	# 30% Calm harvest run (no epic hazards)
-	# 28% Sheep Stampede only (1 or 2 waves at random timestamps)
-	# 24% Giant Boss Dog only (1x at random timestamp)
-	# 18% Double-feature chaotic run (1-2x Sheep Stampede + 1x Giant Boss Dog, spaced >= 14s apart!)
+	# Run 2+: Dynamic Event Director — unpredictable per-run mix, clean >=18s spacing, never in final 10s!
+	# 20% Calm harvest run
+	# 30% Golden Sheep Stampede (1-2 waves)
+	# 28% Giant Boss Dog (15s rampage with 2x Tail-Whip)
+	# 22% Double-feature chaotic run (Golden Sheep Stampede + Giant Boss Dog spaced >=18s apart!)
 	var roll := randf()
-	if roll < 0.30:
+	if roll < 0.20:
 		return
-	elif roll < 0.58:
+	elif roll < 0.50:
 		if randf() < 0.55:
-			_stampede_times.append(randf_range(22.0, 62.0))
+			_stampede_times.append(randf_range(22.0, 58.0))
 		else:
-			var t1 := randf_range(18.0, 34.0)
-			var t2 := randf_range(maxf(t1 + 22.0, 50.0), 74.0)
+			var t1 := randf_range(18.0, 32.0)
+			var t2 := randf_range(maxf(t1 + 22.0, 50.0), 68.0)
 			_stampede_times.append(t1)
 			_stampede_times.append(t2)
-	elif roll < 0.82:
-		_planned_boss_dog_time = randf_range(28.0, 60.0)
+	elif roll < 0.78:
+		_planned_boss_dog_time = randf_range(28.0, 56.0)
 	else:
-		var boss_t := randf_range(36.0, 52.0)
+		var boss_t := randf_range(38.0, 54.0)
 		_planned_boss_dog_time = boss_t
-		var first_s := randf_range(16.0, boss_t - 14.0)
-		_stampede_times.append(first_s)
-		if randf() < 0.45:
-			_stampede_times.append(randf_range(boss_t + 15.0, 76.0))
+		_stampede_times.append(randf_range(16.0, boss_t - 18.0))
 
 func _trigger_sheep_stampede() -> void:
 	_progress.record_epic_event_seen()
 	var dir_x := _stampede_first_dir if (_stampede_count % 2 == 1) else -_stampede_first_dir
 	var dir_lbl := "从左向右" if dir_x > 0.0 else "从右向左"
-	_hud.show_toast("小心！草原羊群大迁徙%s奔袭！" % dir_lbl, false)
+	_hud.show_toast("黄金羊群狂潮%s奔袭！切入阵中剪金羊毛！" % dir_lbl, false)
 	_sfx.play_sheep()
+	_shake_intensity = maxf(_shake_intensity, 6.5)
 	var center := _mower.global_position
-	var start_x := center.x - dir_x * 420.0
-	for row in range(2):
-		for col in range(4):
-			var sy := center.y + (float(col) - 1.5) * 118.0 + randf_range(-16.0, 16.0)
-			var sx := start_x - dir_x * (float(row) * 86.0 + randf_range(0.0, 24.0))
+	var start_x := center.x - dir_x * 460.0
+	# Dense 3-row x 5-col charging wall (~420px tall) with Radiant Golden Sheep dead center!
+	for row in range(3):
+		for col in range(5):
+			var is_gold := (row == 1 and col == 2)
+			var sy := center.y + (float(col) - 2.0) * 98.0 + (0.0 if is_gold else randf_range(-12.0, 12.0))
+			var sx := start_x - dir_x * (float(row) * 78.0 + (0.0 if is_gold else randf_range(0.0, 18.0)))
 			var sheep := LawnAnimal.new()
-			sheep.setup_stampede_sheep(Vector2(sx, sy), Vector2(dir_x, 0.0), _mower)
+			sheep.setup_stampede_sheep(Vector2(sx, sy), Vector2(dir_x, 0.0), _mower, is_gold)
 			sheep.interfered_with_mower.connect(_on_animal_interfered)
+			sheep.stampede_graze_step.connect(func(pos: Vector2, rad: float) -> void:
+				if state == GameState.PLAYING and _lawn != null:
+					_lawn.destroy_grass_circle(pos, rad)
+			)
+			if is_gold:
+				sheep.golden_sheep_sheared.connect(_on_golden_sheep_sheared)
 			_world_objects.add_child(sheep)
 			_animals.append(sheep)
 
+func _on_golden_sheep_sheared(_animal: LawnAnimal, pos: Vector2) -> void:
+	if state != GameState.PLAYING:
+		return
+	score += 1000
+	_round_bonus_coins += 50
+	_run_exp += 36.0 * _run_exp_mult
+	var b_dur := BOOST_DURATION + _run_boost_dur_bonus
+	_mower.activate_boost(b_dur, maxf(12.0, b_dur + 4.0))
+	_sfx.play_star(2)
+	_shake_intensity = maxf(_shake_intensity, 10.0)
+	_mower.spawn_burst(pos, 26, Color(1.0, 0.90, 0.22), 250.0)
+	_spawn_floating_text("剪到金羊毛! +1000分 +50金!", pos + Vector2(0, -44), Color(1.0, 0.92, 0.22), 27, 1.4)
+	_hud.show_toast("剪到黄金绵羊！+1000分 +50金 +彩虹冲刺！", true)
+
 func _trigger_giant_boss_dog() -> void:
 	_progress.record_epic_event_seen()
-	_hud.show_toast("警告！巨型恶犬来袭！快躲避它的践踏！", false)
+	_hud.show_toast("警告！巨型暴走犬来袭（15秒）！小心践踏与狂暴摆尾！", false)
 	_sfx.play_dog()
-	_shake_intensity = maxf(_shake_intensity, 9.0)
+	_shake_intensity = maxf(_shake_intensity, 11.0)
 	var ang := _mower.facing_angle + randf_range(-0.65, 0.65)
-	var spawn_pos := _mower.global_position + Vector2(cos(ang), sin(ang)) * 390.0
+	var spawn_pos := _mower.global_position + Vector2(cos(ang), sin(ang)) * 410.0
 	var boss := LawnAnimal.new()
-	boss.setup_giant_boss(spawn_pos, _mower, 10.0)
+	boss.setup_giant_boss(spawn_pos, _mower, 15.0)
 	boss.interfered_with_mower.connect(_on_animal_interfered)
-	boss.boss_regrow_step.connect(func(pos: Vector2, rad: float) -> void:
-		if _lawn != null:
-			_lawn.regrow_circle(pos, rad)
+	boss.boss_rampage_step.connect(_on_boss_rampage_step)
+	boss.boss_tail_windup.connect(_on_boss_tail_windup)
+	boss.boss_tail_swipe.connect(func(origin: Vector2, dir: Vector2, rad: float, half_angle: float) -> void:
+		_on_boss_tail_swipe(origin, dir, rad, half_angle, boss)
 	)
 	boss.boss_departed.connect(func(a: LawnAnimal, survived_unhit: bool) -> void:
 		_animals.erase(a)
-		if state == GameState.PLAYING and survived_unhit:
-			score += 800
-			_sfx.play_star(2)
-			_spawn_floating_text("躲过巨型恶犬 +800分!", _mower.global_position + Vector2(0, -44), Color(1.0, 0.92, 0.24), 26, 1.35)
-			_hud.show_toast("成功躲避巨型恶犬！奖励 +800 分！", true)
+		if state == GameState.PLAYING:
+			if survived_unhit:
+				score += 1500
+				_round_bonus_coins += 60
+				_run_exp += 45.0 * _run_exp_mult
+				_sfx.play_star(2)
+				_mower.spawn_burst(_mower.global_position, 24, Color(1.0, 0.92, 0.24), 230.0)
+				_spawn_floating_text("完美躲过巨犬 +1500分 +60金!", _mower.global_position + Vector2(0, -46), Color(1.0, 0.92, 0.24), 27, 1.45)
+				_hud.show_toast("完美躲过巨型暴走犬！奖励 +1500分 +60金！", true)
+			else:
+				score += 300
+				_sfx.play_star(1)
+				_spawn_floating_text("巨犬撤退 +300分!", _mower.global_position + Vector2(0, -42), Color(0.98, 0.96, 0.80), 24, 1.2)
 	)
 	_world_objects.add_child(boss)
 	_animals.append(boss)
+
+func _on_boss_rampage_step(pos: Vector2, rad: float) -> void:
+	if state != GameState.PLAYING:
+		return
+	if _lawn != null:
+		_lawn.destroy_grass_circle(pos, rad)
+	# Smash trees & rocks (preserve lakes!)
+	for i in range(_obstacles.size() - 1, -1, -1):
+		var obs: LawnObstacle = _obstacles[i]
+		if not is_instance_valid(obs) or obs.is_shattered or obs.kind == LawnObstacle.Kind.POND:
+			continue
+		var d := rad + obs.radius
+		if obs.global_position.distance_squared_to(pos) <= d * d:
+			var opos := obs.global_position
+			var orad := obs.radius
+			var is_tree := (obs.kind == LawnObstacle.Kind.TREE)
+			obs.shatter()
+			_obstacles.remove_at(i)
+			if _lawn != null:
+				_lawn.clear_obstacle_cells(opos, orad + 4.0)
+			var col := Color(0.42, 0.72, 0.22) if is_tree else Color(0.68, 0.66, 0.62)
+			_mower.spawn_burst(opos, 14, col, 185.0)
+			_shake_intensity = maxf(_shake_intensity, 4.5)
+	# Wipe out special flowers & boost pickups in the Boss Dog's path!
+	var destroyed_any := false
+	for i in range(_flowers.size() - 1, -1, -1):
+		var fl: SpecialFlower = _flowers[i]
+		if not is_instance_valid(fl):
+			_flowers.remove_at(i)
+			continue
+		var fd := rad + 22.0
+		if fl.global_position.distance_squared_to(pos) <= fd * fd:
+			_mower.spawn_burst(fl.global_position, 10, Color(0.95, 0.42, 0.30), 150.0)
+			fl.queue_free()
+			_flowers.remove_at(i)
+			destroyed_any = true
+	for i in range(_boost_pickups.size() - 1, -1, -1):
+		var bp: BoostPickup = _boost_pickups[i]
+		if not is_instance_valid(bp):
+			_boost_pickups.remove_at(i)
+			continue
+		var bd := rad + 24.0
+		if bp.global_position.distance_squared_to(pos) <= bd * bd:
+			_mower.spawn_burst(bp.global_position, 12, Color(1.0, 0.38, 0.24), 170.0)
+			bp.queue_free()
+			_boost_pickups.remove_at(i)
+			destroyed_any = true
+	if destroyed_any and _boss_destroy_toast_cd <= 0.0:
+		_boss_destroy_toast_cd = 1.6
+		_spawn_floating_text("道具被巨犬毁掉了!", pos + Vector2(0, -52), Color(1.0, 0.44, 0.30), 22, 1.0)
+
+func _on_boss_tail_windup(pos: Vector2, _dir: Vector2) -> void:
+	if state != GameState.PLAYING:
+		return
+	_sfx.play_dog()
+	_shake_intensity = maxf(_shake_intensity, 5.0)
+	_spawn_floating_text("狂暴摆尾蓄力!", pos + Vector2(0, -76), Color(1.0, 0.32, 0.16), 26, 0.95)
+
+func _on_boss_tail_swipe(origin: Vector2, dir: Vector2, rad: float, half_angle: float, boss: LawnAnimal) -> void:
+	if state != GameState.PLAYING:
+		return
+	var fwd := dir.normalized() if dir.length_squared() > 0.001 else Vector2.RIGHT
+	var cos_lim := cos(half_angle)
+	if _lawn != null:
+		_lawn.destroy_grass_sector(origin, fwd, rad, half_angle)
+	_sfx.play_rock()
+	_shake_intensity = maxf(_shake_intensity, 14.0)
+
+	# Shatter all rocks & trees inside the fan sector!
+	for i in range(_obstacles.size() - 1, -1, -1):
+		var obs: LawnObstacle = _obstacles[i]
+		if not is_instance_valid(obs) or obs.is_shattered or obs.kind == LawnObstacle.Kind.POND:
+			continue
+		var rel := obs.global_position - origin
+		var dist := rel.length()
+		if dist <= rad + obs.radius and (dist < 30.0 or rel.normalized().dot(fwd) >= cos_lim):
+			var opos := obs.global_position
+			var orad := obs.radius
+			var is_tree := (obs.kind == LawnObstacle.Kind.TREE)
+			obs.shatter()
+			_obstacles.remove_at(i)
+			if _lawn != null:
+				_lawn.clear_obstacle_cells(opos, orad + 4.0)
+			_mower.spawn_burst(opos, 16, Color(0.42, 0.72, 0.22) if is_tree else Color(0.68, 0.66, 0.62), 210.0)
+
+	# Blow away all flowers & boost pickups inside the fan sector!
+	for i in range(_flowers.size() - 1, -1, -1):
+		var fl: SpecialFlower = _flowers[i]
+		if not is_instance_valid(fl):
+			_flowers.remove_at(i)
+			continue
+		var rel := fl.global_position - origin
+		var dist := rel.length()
+		if dist <= rad + 22.0 and (dist < 30.0 or rel.normalized().dot(fwd) >= cos_lim):
+			_mower.spawn_burst(fl.global_position, 10, Color(1.0, 0.42, 0.24), 170.0)
+			fl.queue_free()
+			_flowers.remove_at(i)
+	for i in range(_boost_pickups.size() - 1, -1, -1):
+		var bp: BoostPickup = _boost_pickups[i]
+		if not is_instance_valid(bp):
+			_boost_pickups.remove_at(i)
+			continue
+		var rel := bp.global_position - origin
+		var dist := rel.length()
+		if dist <= rad + 24.0 and (dist < 30.0 or rel.normalized().dot(fwd) >= cos_lim):
+			_mower.spawn_burst(bp.global_position, 12, Color(1.0, 0.36, 0.20), 190.0)
+			bp.queue_free()
+			_boost_pickups.remove_at(i)
+
+	# Check if mower is caught inside the devastating tail-whip fan!
+	var m_rel := _mower.global_position - origin
+	var m_dist := m_rel.length()
+	if m_dist <= rad + 22.0 and (m_dist < 36.0 or m_rel.normalized().dot(fwd) >= cos_lim):
+		var push_d := m_rel.normalized() if m_dist > 1.0 else fwd
+		_apply_boss_slam_to_mower(push_d, true, boss)
+
+func _scatter_dropped_coins(origin: Vector2, count: int, value_each: int) -> void:
+	for i in range(count):
+		var a := float(i) * (TAU / float(maxi(count, 1))) + randf_range(-0.28, 0.28)
+		var spd := randf_range(155.0, 265.0)
+		_dropped_coins.append({
+			"pos": origin + Vector2(cos(a), sin(a)) * 18.0,
+			"vel": Vector2(cos(a), sin(a)) * spd,
+			"val": value_each,
+			"life": 8.5,
+			"grace": 0.45,
+		})
+	if _dropped_coins_layer != null:
+		_dropped_coins_layer.set_coins(_dropped_coins)
+
+func _tick_dropped_coins(delta: float) -> void:
+	if _dropped_coins.is_empty():
+		return
+	var mpos := _mower.global_position
+	var pull_r := 118.0 + _run_magnet_radius * 0.45
+	for i in range(_dropped_coins.size() - 1, -1, -1):
+		var c: Dictionary = _dropped_coins[i]
+		c["life"] = float(c["life"]) - delta
+		c["grace"] = maxf(0.0, float(c["grace"]) - delta)
+		if float(c["life"]) <= 0.0:
+			_dropped_coins.remove_at(i)
+			continue
+		var pos: Vector2 = c["pos"]
+		var vel: Vector2 = c["vel"]
+		pos += vel * delta
+		vel = vel.lerp(Vector2.ZERO, minf(delta * 5.2, 1.0))
+		if float(c["grace"]) <= 0.0:
+			var to_m := mpos - pos
+			var d := to_m.length()
+			if d < 36.0:
+				var v := int(c["val"])
+				_round_bonus_coins += v
+				_sfx.play_star(0)
+				_spawn_floating_text("+%d金" % v, pos + Vector2(0, -18), Color(1.0, 0.90, 0.24), 19, 0.65)
+				_dropped_coins.remove_at(i)
+				continue
+			elif d < pull_r and d > 0.1:
+				pos += to_m.normalized() * (340.0 * delta)
+		c["pos"] = pos
+		c["vel"] = vel
+		_dropped_coins[i] = c
+	if _dropped_coins_layer != null:
+		_dropped_coins_layer.set_coins(_dropped_coins)
 
 func _on_pig_spawned_mud(pos: Vector2) -> void:
 	if state != GameState.PLAYING:
@@ -1963,3 +2211,36 @@ func _end_game() -> void:
 		summary["skills"]
 	)
 	_hud.set_double_coins_unlock_hint(_progress.get_next_unlock_hint(_last_round_coins))
+
+
+# ==============================================================================
+# LIGHTWEIGHT RECOVERABLE DROPPED COINS LAYER (1 single draw call for all coins!)
+# ==============================================================================
+class DroppedCoinsLayer extends Node2D:
+	var _coins: Array[Dictionary] = []
+	var _tex: Texture2D = null
+
+	func _ready() -> void:
+		_tex = load("res://assets/sprites/icon_coin.png")
+
+	func set_coins(arr: Array[Dictionary]) -> void:
+		_coins = arr
+		queue_redraw()
+
+	func _draw() -> void:
+		if _coins.is_empty():
+			return
+		var t := Time.get_ticks_msec() * 0.001
+		for i in range(_coins.size()):
+			var c: Dictionary = _coins[i]
+			var p: Vector2 = c["pos"]
+			var life := float(c["life"])
+			var a := 1.0
+			if life < 1.8:
+				a = 0.45 + 0.55 * sin(t * 22.0 + float(i))
+			var bob := sin(t * 9.0 + float(i) * 1.3) * 3.0
+			draw_circle(p + Vector2(0.0, 9.0), 11.0, Color(0.05, 0.14, 0.04, 0.28 * a), true, -1.0, true)
+			if _tex != null:
+				draw_texture_rect(_tex, Rect2(p.x - 13.0, p.y - 13.0 + bob, 26.0, 26.0), false, Color(1.0, 1.0, 1.0, a))
+			else:
+				draw_circle(p + Vector2(0.0, bob), 11.0, Color(1.0, 0.84, 0.16, a), true, -1.0, true)

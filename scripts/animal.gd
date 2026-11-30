@@ -6,7 +6,12 @@ enum AnimalType { SHEEP, DOG, PIG }
 signal interfered_with_mower(animal: LawnAnimal, kind: AnimalType, push_dir: Vector2)
 signal spawned_mud(pos: Vector2)
 signal boss_regrow_step(pos: Vector2, rad: float)
+signal boss_rampage_step(pos: Vector2, rad: float)
+signal boss_tail_windup(pos: Vector2, dir: Vector2)
+signal boss_tail_swipe(pos: Vector2, dir: Vector2, rad: float, half_angle: float)
 signal boss_departed(animal: LawnAnimal, survived_unhit: bool)
+signal stampede_graze_step(pos: Vector2, rad: float)
+signal golden_sheep_sheared(animal: LawnAnimal, pos: Vector2)
 
 var animal_type: AnimalType = AnimalType.SHEEP
 var bounds: Rect2 = Rect2(60, 60, 900, 1400)
@@ -14,10 +19,25 @@ var mower_ref: Node2D = null
 var preview_mode: bool = false
 var is_giant_boss: bool = false
 var is_stampede: bool = false
+var is_golden_sheep: bool = false
 var stampede_dir: Vector2 = Vector2.RIGHT
-var _special_life: float = 10.0
+var _special_life: float = 15.0
+var _special_max_life: float = 15.0
 var _boss_regrow_accum: float = 0.0
 var _boss_hit_player: bool = false
+var _boss_phase: String = "chase" # chase, tail_windup, tail_recover
+var _boss_phase_timer: float = 0.0
+var _boss_tail_triggers: Array[float] = []
+var _boss_tail_dir: Vector2 = Vector2.RIGHT
+var _boss_tail_fx_timer: float = 0.0
+var _boss_recover_punished: bool = false
+var _golden_sheared: bool = false
+var _graze_accum: float = 0.0
+
+const BOSS_TAIL_RADIUS := 228.0
+const BOSS_TAIL_HALF_ANGLE := 1.02 # ~117 deg sweeping shockwave fan!
+const BOSS_TAIL_WINDUP_DUR := 1.0
+const BOSS_TAIL_RECOVER_DUR := 1.15
 
 var _state: String = "wander" # wander, pause, chase, flee
 var _state_timer: float = 2.0
@@ -50,29 +70,50 @@ func setup(a_type: AnimalType, pos: Vector2, play_bounds: Rect2, mower: Node2D) 
 		AnimalType.PIG:
 			_body_radius = 18.0
 
-func setup_giant_boss(pos: Vector2, mower: Node2D, dur: float = 10.0) -> void:
+func setup_giant_boss(pos: Vector2, mower: Node2D, dur: float = 15.0) -> void:
 	animal_type = AnimalType.DOG
 	is_giant_boss = true
 	position = pos
 	bounds = Rect2(-9e6, -9e6, 18e6, 18e6)
 	mower_ref = mower
-	_body_radius = 48.0
+	_body_radius = 54.0
 	_special_life = dur
+	_special_max_life = dur
 	_boss_regrow_accum = 0.0
 	_boss_hit_player = false
+	_boss_phase = "chase"
+	_boss_phase_timer = 0.0
+	_boss_tail_fx_timer = 0.0
+	_boss_recover_punished = false
+	# Trigger Tail-Whip EXACTLY 2 times during the 15s rampage (~4.6s and ~9.8s elapsed)!
+	_boss_tail_triggers = [dur * 0.69, dur * 0.35]
 	_alert_timer = dur
 	_move_dir = (mower.global_position - pos).normalized() if is_instance_valid(mower) else Vector2.RIGHT
+	_boss_tail_dir = _move_dir
 	_facing = _move_dir.angle()
 
-func setup_stampede_sheep(pos: Vector2, dir: Vector2, mower: Node2D) -> void:
+func is_boss_recovering() -> bool:
+	return is_giant_boss and _boss_phase == "tail_recover" and not _boss_recover_punished
+
+func mark_boss_punished() -> void:
+	_boss_recover_punished = true
+
+func mark_boss_hit_player() -> void:
+	_boss_hit_player = true
+
+func setup_stampede_sheep(pos: Vector2, dir: Vector2, mower: Node2D, golden: bool = false) -> void:
 	animal_type = AnimalType.SHEEP
 	is_stampede = true
+	is_golden_sheep = golden
+	_golden_sheared = false
 	stampede_dir = dir.normalized()
 	position = pos
 	bounds = Rect2(-9e6, -9e6, 18e6, 18e6)
 	mower_ref = mower
-	_body_radius = 22.0
-	_special_life = 5.5
+	_body_radius = 27.0 if golden else 23.0
+	_special_life = 9.0
+	_special_max_life = 9.0
+	_graze_accum = randf() * 0.14
 	_move_dir = stampede_dir
 	_facing = _move_dir.angle()
 
@@ -140,24 +181,73 @@ func _physics_process(delta: float) -> void:
 
 	if is_giant_boss:
 		_special_life -= delta
+		if _boss_tail_fx_timer > 0.0:
+			_boss_tail_fx_timer = maxf(0.0, _boss_tail_fx_timer - delta)
 		if _special_life <= 0.0:
 			boss_departed.emit(self, not _boss_hit_player)
 			queue_free()
 			return
+
+		# Continuous heavy rampage footprint: strips grass & smashes trees/rocks/pickups!
 		_boss_regrow_accum += delta
-		if _boss_regrow_accum >= 0.14:
+		if _boss_regrow_accum >= 0.09:
 			_boss_regrow_accum = 0.0
-			boss_regrow_step.emit(global_position, _body_radius * 0.95)
-		if dist_to_mower > 8.0:
-			_move_dir = _move_dir.lerp(to_mower.normalized(), minf(delta * 4.2, 1.0)).normalized()
-		speed = 192.0
+			boss_rampage_step.emit(global_position, _body_radius * 1.32)
+
+		# State Machine: chase -> tail_windup (1.0s) -> tail_swipe -> tail_recover (1.15s) -> chase
+		if _boss_phase == "chase":
+			if not _boss_tail_triggers.is_empty() and _special_life <= _boss_tail_triggers[0]:
+				_boss_tail_triggers.pop_front()
+				_boss_phase = "tail_windup"
+				_boss_phase_timer = BOSS_TAIL_WINDUP_DUR
+				_boss_recover_punished = false
+				_boss_tail_dir = to_mower.normalized() if dist_to_mower > 4.0 else _move_dir
+				_move_dir = _boss_tail_dir
+				_facing = _boss_tail_dir.angle()
+				boss_tail_windup.emit(global_position, _boss_tail_dir)
+				speed = 18.0
+			else:
+				if dist_to_mower > 8.0:
+					_move_dir = _move_dir.lerp(to_mower.normalized(), minf(delta * 4.5, 1.0)).normalized()
+				speed = 204.0
+		elif _boss_phase == "tail_windup":
+			_boss_phase_timer -= delta
+			# Slight early tracking during first 35% of windup so player must actually move out!
+			if _boss_phase_timer > BOSS_TAIL_WINDUP_DUR * 0.65 and dist_to_mower > 8.0:
+				_boss_tail_dir = _boss_tail_dir.lerp(to_mower.normalized(), minf(delta * 3.2, 1.0)).normalized()
+				_facing = _boss_tail_dir.angle()
+			speed = 12.0
+			if _boss_phase_timer <= 0.0:
+				_boss_tail_fx_timer = 0.42
+				boss_tail_swipe.emit(global_position, _boss_tail_dir, BOSS_TAIL_RADIUS, BOSS_TAIL_HALF_ANGLE)
+				_boss_phase = "tail_recover"
+				_boss_phase_timer = BOSS_TAIL_RECOVER_DUR
+				_facing = _boss_tail_dir.angle() + 1.15
+		elif _boss_phase == "tail_recover":
+			_boss_phase_timer -= delta
+			speed = 46.0
+			if dist_to_mower > 8.0:
+				_move_dir = _move_dir.lerp(to_mower.normalized(), minf(delta * 1.5, 1.0)).normalized()
+			if _boss_phase_timer <= 0.0:
+				_boss_phase = "chase"
 	elif is_stampede:
 		_special_life -= delta
 		if _special_life <= 0.0:
 			queue_free()
 			return
 		_move_dir = stampede_dir
-		speed = 248.0
+		speed = 232.0 if not _golden_sheared else 340.0
+		# Stampede sheep graze/strip grass along their unstoppable charging swath!
+		_graze_accum += delta
+		if _graze_accum >= 0.16:
+			_graze_accum = 0.0
+			stampede_graze_step.emit(global_position, _body_radius * 1.25)
+		# Golden Sheep high-reward shearing check (generous radius so daring dives feel awesome!)
+		if is_golden_sheep and not _golden_sheared and is_instance_valid(mower_ref):
+			if dist_to_mower < _body_radius + 36.0:
+				_golden_sheared = true
+				_hit_cooldown = 3.0
+				golden_sheep_sheared.emit(self, global_position)
 	elif preview_mode:
 		speed = _update_peaceful_wander(dist_to_mower, to_mower)
 	else:
@@ -195,17 +285,21 @@ func _physics_process(delta: float) -> void:
 
 	# Check mower bump interference (disabled during Home screen peaceful preview)
 	if not preview_mode and _hit_cooldown <= 0.0 and is_instance_valid(mower_ref):
-		var contact_dist := _body_radius + 20.0
+		var contact_dist := _body_radius + (24.0 if is_giant_boss else 20.0)
 		if dist_to_mower < contact_dist:
-			_hit_cooldown = 1.8 if is_giant_boss else 2.0
-			if is_giant_boss:
-				_boss_hit_player = true
-			var push_dir := to_mower.normalized() if dist_to_mower > 0.1 else Vector2.RIGHT
-			interfered_with_mower.emit(self, animal_type, push_dir)
-			if not is_giant_boss and not is_stampede:
-				_state = "flee"
-				_state_timer = 1.6
-				_move_dir = (-push_dir).rotated(randf_range(-0.5, 0.5)).normalized()
+			if is_golden_sheep:
+				# Golden sheep rewards the player instead of hurting them!
+				pass
+			else:
+				_hit_cooldown = 1.4 if is_giant_boss else (0.75 if is_stampede else 2.0)
+				var push_dir := to_mower.normalized() if dist_to_mower > 0.1 else Vector2.RIGHT
+				if is_stampede:
+					push_dir = (stampede_dir * 0.78 + push_dir * 0.22).normalized()
+				interfered_with_mower.emit(self, animal_type, push_dir)
+				if not is_giant_boss and not is_stampede:
+					_state = "flee"
+					_state_timer = 1.6
+					_move_dir = (-push_dir).rotated(randf_range(-0.5, 0.5)).normalized()
 
 	_redraw_accum += delta
 	if _redraw_accum >= 0.033:
@@ -313,28 +407,100 @@ func get_minimap_color() -> Color:
 func _draw() -> void:
 	var hop := absf(sin(_walk_cycle)) * 3.8 if velocity.length() > 8.0 else 0.0
 	var squash := 1.0 + 0.07 * sin(_walk_cycle * 2.0) if velocity.length() > 8.0 else 1.0
-	# Soft shadow (+ fierce pulsing danger aura for Giant Boss Dog!)
+	# Soft shadow (+ fierce pulsing danger aura & Tail-Whip telegraph for Giant Boss Dog!)
+	var now_s := Time.get_ticks_msec() * 0.001
 	if is_giant_boss:
-		var pulse := 1.0 + 0.10 * sin(Time.get_ticks_msec() * 0.015)
-		draw_circle(Vector2.ZERO, _body_radius * 1.38 * pulse, Color(1.0, 0.16, 0.12, 0.24))
-		draw_arc(Vector2.ZERO, _body_radius * 1.38 * pulse, 0.0, TAU, 32, Color(1.0, 0.28, 0.18, 0.88), 4.2, false)
+		# 1. Tail-Whip Telegraph Danger Fan (clear 1.0s warning before devastating sweep!)
+		if _boss_phase == "tail_windup":
+			var prog := clampf(1.0 - _boss_phase_timer / BOSS_TAIL_WINDUP_DUR, 0.0, 1.0)
+			var base_a := _boss_tail_dir.angle()
+			var a0 := base_a - BOSS_TAIL_HALF_ANGLE
+			var a1 := base_a + BOSS_TAIL_HALF_ANGLE
+			var fan_pts := PackedVector2Array([Vector2.ZERO])
+			var fill_pts := PackedVector2Array([Vector2.ZERO])
+			var fill_r := BOSS_TAIL_RADIUS * prog
+			var segs := 18
+			for i in range(segs + 1):
+				var a := lerpf(a0, a1, float(i) / float(segs))
+				var v := Vector2(cos(a), sin(a))
+				fan_pts.append(v * BOSS_TAIL_RADIUS)
+				fill_pts.append(v * fill_r)
+			draw_colored_polygon(fan_pts, Color(1.0, 0.14, 0.08, 0.22))
+			draw_colored_polygon(fill_pts, Color(1.0, 0.26, 0.06, 0.34 + 0.18 * prog))
+			draw_arc(Vector2.ZERO, BOSS_TAIL_RADIUS, a0, a1, segs, Color(1.0, 0.22, 0.12, 0.94), 4.5, true)
+			draw_line(Vector2.ZERO, Vector2(cos(a0), sin(a0)) * BOSS_TAIL_RADIUS, Color(1.0, 0.22, 0.12, 0.90), 3.6, true)
+			draw_line(Vector2.ZERO, Vector2(cos(a1), sin(a1)) * BOSS_TAIL_RADIUS, Color(1.0, 0.22, 0.12, 0.90), 3.6, true)
+
+		# 2. Active Fiery Tail-Whip Shockwave Crescent Burst!
+		if _boss_tail_fx_timer > 0.0:
+			var fx_u := 1.0 - (_boss_tail_fx_timer / 0.42)
+			var base_a := _boss_tail_dir.angle()
+			var a0 := base_a - BOSS_TAIL_HALF_ANGLE
+			var a1 := base_a + BOSS_TAIL_HALF_ANGLE
+			var wave_r := lerpf(_body_radius * 0.9, BOSS_TAIL_RADIUS * 1.06, ease(fx_u, 0.45))
+			var alpha := (1.0 - fx_u) * 0.95
+			draw_arc(Vector2.ZERO, wave_r, a0, a1, 22, Color(1.0, 0.36, 0.06, alpha), 28.0 * (1.0 - fx_u * 0.55), true)
+			draw_arc(Vector2.ZERO, wave_r * 0.90, a0, a1, 20, Color(1.0, 0.88, 0.32, alpha), 12.0 * (1.0 - fx_u * 0.5), true)
+
+		var pulse := 1.0 + 0.11 * sin(now_s * (26.0 if _boss_phase == "tail_windup" else 14.0))
+		var aura_col := Color(1.0, 0.78, 0.14, 0.28) if _boss_phase == "tail_recover" else Color(1.0, 0.14, 0.10, 0.26)
+		var ring_col := Color(1.0, 0.86, 0.22, 0.92) if _boss_phase == "tail_recover" else Color(1.0, 0.28, 0.14, 0.92)
+		draw_circle(Vector2.ZERO, _body_radius * 1.38 * pulse, aura_col, true, -1.0, true)
+		draw_arc(Vector2.ZERO, _body_radius * 1.38 * pulse, 0.0, TAU, 32, ring_col, 4.5, true)
 	elif is_stampede:
-		# Dust puff behind charging migration sheep
-		draw_circle(-_move_dir * 20.0, 12.0, Color(0.92, 0.86, 0.72, 0.45))
+		# Thick stampede dust cloud behind charging sheep
+		draw_circle(-_move_dir * 22.0, 14.0, Color(0.92, 0.86, 0.70, 0.52), true, -1.0, true)
+		if is_golden_sheep and not _golden_sheared:
+			var gp := 1.0 + 0.14 * sin(now_s * 12.0)
+			draw_circle(Vector2.ZERO, _body_radius * 1.55 * gp, Color(1.0, 0.86, 0.18, 0.30), true, -1.0, true)
+			draw_arc(Vector2.ZERO, _body_radius * 1.52 * gp, 0.0, TAU, 24, Color(1.0, 0.92, 0.28, 0.96), 4.0, true)
 	draw_circle(Vector2(2.5, 6.5), _body_radius * 1.02, Color(0.05, 0.12, 0.05, 0.30))
 
 	if _sprite_tex != null:
 		var sz := _body_radius * 2.75
-		var tint := Color(1.0, 0.78, 0.72) if is_giant_boss else Color.WHITE
-		draw_set_transform(Vector2(0.0, -hop), _facing + PI * 0.5, Vector2(1.0 / squash, squash))
+		var tint := Color.WHITE
+		if is_giant_boss:
+			if _boss_phase == "tail_windup":
+				tint = Color(1.0, 0.48, 0.38)
+			elif _boss_phase == "tail_recover":
+				tint = Color(1.0, 0.92, 0.66)
+			else:
+				tint = Color(1.0, 0.76, 0.70)
+		elif is_golden_sheep and not _golden_sheared:
+			tint = Color(1.0, 0.88, 0.26)
+		elif is_golden_sheep and _golden_sheared:
+			tint = Color(1.0, 0.86, 0.92)
+		var draw_scale := Vector2(1.0 / squash, squash)
+		if is_giant_boss and _boss_phase == "tail_windup":
+			var shake_x := sin(now_s * 60.0) * 3.5
+			draw_set_transform(Vector2(shake_x, -hop), _facing + PI * 0.5, draw_scale * 1.08)
+		else:
+			draw_set_transform(Vector2(0.0, -hop), _facing + PI * 0.5, draw_scale)
 		draw_texture_rect(_sprite_tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false, tint)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		if _alert_timer > 0.0:
+
+		# Boss overhead 15s countdown bar & status indicator
+		if is_giant_boss:
+			var bw := 88.0
+			var bh := 10.0
+			var bx0 := -bw * 0.5
+			var by0 := -_body_radius - 26.0
+			var ratio := clampf(_special_life / maxf(_special_max_life, 1.0), 0.0, 1.0)
+			draw_rect(Rect2(bx0 - 2.0, by0 - 2.0, bw + 4.0, bh + 4.0), Color(0.22, 0.06, 0.04, 0.92))
+			draw_rect(Rect2(bx0, by0, bw, bh), Color(0.38, 0.14, 0.12, 0.88))
+			var fill_col := Color(1.0, 0.82, 0.18) if _boss_phase == "tail_recover" else Color(1.0, 0.26, 0.16)
+			draw_rect(Rect2(bx0, by0, bw * ratio, bh), fill_col)
+		elif is_golden_sheep and not _golden_sheared:
+			# Floating shimmering star above Golden Sheep!
+			var sy := -_body_radius - 18.0 + sin(now_s * 8.0) * 4.0
+			draw_circle(Vector2(0.0, sy), 9.0, Color(1.0, 0.92, 0.24), true, -1.0, true)
+			draw_circle(Vector2(0.0, sy), 5.0, Color(1.0, 1.0, 0.92), true, -1.0, true)
+		elif _alert_timer > 0.0:
 			var bx := Vector2(0.0, -_body_radius - 16.0)
-			draw_circle(bx, 9.5, Color(1.0, 0.24, 0.20))
-			draw_arc(bx, 9.5, 0.0, TAU, 14, Color.WHITE, 1.8, false)
+			draw_circle(bx, 9.5, Color(1.0, 0.24, 0.20), true, -1.0, true)
+			draw_arc(bx, 9.5, 0.0, TAU, 14, Color.WHITE, 1.8, true)
 			draw_rect(Rect2(bx.x - 1.8, bx.y - 5.5, 3.6, 6.5), Color.WHITE)
-			draw_circle(bx + Vector2(0.0, 4.2), 2.0, Color.WHITE)
+			draw_circle(bx + Vector2(0.0, 4.2), 2.0, Color.WHITE, true, -1.0, true)
 		return
 
 	draw_set_transform(Vector2(0.0, -hop), _facing, Vector2.ONE)
