@@ -110,9 +110,9 @@ func setup_stampede_sheep(pos: Vector2, dir: Vector2, mower: Node2D, golden: boo
 	position = pos
 	bounds = Rect2(-9e6, -9e6, 18e6, 18e6)
 	mower_ref = mower
-	_body_radius = 27.0 if golden else 23.0
-	_special_life = 9.0
-	_special_max_life = 9.0
+	_body_radius = 35.0 if golden else 26.0
+	_special_life = 4.6 if not golden else 5.4
+	_special_max_life = _special_life
 	_graze_accum = randf() * 0.14
 	_move_dir = stampede_dir
 	_facing = _move_dir.angle()
@@ -236,15 +236,15 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 			return
 		_move_dir = stampede_dir
-		speed = 232.0 if not _golden_sheared else 340.0
-		# Stampede sheep graze/strip grass along their unstoppable charging swath!
+		speed = 335.0 if not is_golden_sheep else (290.0 if not _golden_sheared else 390.0)
+		# Stampede sheep graze/strip wide grass swath & trample flowers along their unstoppable charge!
 		_graze_accum += delta
-		if _graze_accum >= 0.16:
+		if _graze_accum >= 0.13:
 			_graze_accum = 0.0
-			stampede_graze_step.emit(global_position, _body_radius * 1.25)
+			stampede_graze_step.emit(global_position, _body_radius * 1.35)
 		# Golden Sheep high-reward shearing check (generous radius so daring dives feel awesome!)
 		if is_golden_sheep and not _golden_sheared and is_instance_valid(mower_ref):
-			if dist_to_mower < _body_radius + 36.0:
+			if dist_to_mower < _body_radius + 42.0:
 				_golden_sheared = true
 				_hit_cooldown = 3.0
 				golden_sheep_sheared.emit(self, global_position)
@@ -302,7 +302,8 @@ func _physics_process(delta: float) -> void:
 					_move_dir = (-push_dir).rotated(randf_range(-0.5, 0.5)).normalized()
 
 	_redraw_accum += delta
-	if _redraw_accum >= 0.033:
+	var redraw_step := 0.05 if is_stampede else 0.033
+	if _redraw_accum >= redraw_step:
 		_redraw_accum = 0.0
 		queue_redraw()
 
@@ -448,12 +449,14 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, _body_radius * 1.38 * pulse, aura_col, true, -1.0, true)
 		draw_arc(Vector2.ZERO, _body_radius * 1.38 * pulse, 0.0, TAU, 32, ring_col, 4.5, true)
 	elif is_stampede:
-		# Thick stampede dust cloud behind charging sheep
-		draw_circle(-_move_dir * 22.0, 14.0, Color(0.92, 0.86, 0.70, 0.52), true, -1.0, true)
+		# Thick stampede dust plume behind charging sheep
+		draw_circle(-_move_dir * 26.0, 18.0, Color(0.94, 0.88, 0.72, 0.56), true, -1.0, true)
+		draw_circle(-_move_dir * 42.0, 11.0, Color(0.94, 0.88, 0.72, 0.34), true, -1.0, true)
 		if is_golden_sheep and not _golden_sheared:
-			var gp := 1.0 + 0.14 * sin(now_s * 12.0)
-			draw_circle(Vector2.ZERO, _body_radius * 1.55 * gp, Color(1.0, 0.86, 0.18, 0.30), true, -1.0, true)
-			draw_arc(Vector2.ZERO, _body_radius * 1.52 * gp, 0.0, TAU, 24, Color(1.0, 0.92, 0.28, 0.96), 4.0, true)
+			var gp := 1.0 + 0.16 * sin(now_s * 12.0)
+			# Radiant golden beacon ring so Golden Sheep stands out unmistakably in the avalanche!
+			draw_circle(Vector2.ZERO, _body_radius * 1.85 * gp, Color(1.0, 0.86, 0.14, 0.34), true, -1.0, true)
+			draw_arc(Vector2.ZERO, _body_radius * 1.82 * gp, 0.0, TAU, 28, Color(1.0, 0.94, 0.28, 0.98), 5.0, true)
 	draw_circle(Vector2(2.5, 6.5), _body_radius * 1.02, Color(0.05, 0.12, 0.05, 0.30))
 
 	if _sprite_tex != null:

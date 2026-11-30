@@ -49,6 +49,12 @@ var _planned_boss_dog_time: float = -1.0
 var _stampede_count: int = 0
 var _stampede_times: Array[float] = []
 var _stampede_first_dir: float = 1.0
+var _stampede_active_dir: float = 1.0
+var _stampede_warn_timer: float = 0.0
+var _stampede_waves_left: int = 0
+var _stampede_wave_cd: float = 0.0
+var _stampede_rumble_timer: float = 0.0
+var _stampede_bleat_cd: float = 0.0
 var _dropped_coins: Array[Dictionary] = []
 var _dropped_coins_layer: DroppedCoinsLayer = null
 var _boss_destroy_toast_cd: float = 0.0
@@ -347,6 +353,11 @@ func _start_infinite_run() -> void:
 	_stampede_count = 0
 	_stampede_times.clear()
 	_stampede_first_dir = 1.0 if randf() < 0.5 else -1.0
+	_stampede_warn_timer = 0.0
+	_stampede_waves_left = 0
+	_stampede_wave_cd = 0.0
+	_stampede_rumble_timer = 0.0
+	_stampede_bleat_cd = 0.0
 	_dropped_coins.clear()
 	_boss_destroy_toast_cd = 0.0
 	if _dropped_coins_layer != null:
@@ -844,8 +855,8 @@ func _process(delta: float) -> void:
 		target_cam += _mower.velocity * 0.18
 	_camera.position = _camera.position.lerp(target_cam, minf(delta * 7.5, 1.0))
 
-	var target_zoom := Vector2(1.25, 1.25) if state == GameState.TITLE else Vector2(0.95, 0.95)
-	_camera.zoom = _camera.zoom.lerp(target_zoom, minf(delta * 6.5, 1.0))
+	var target_zoom := Vector2(1.25, 1.25) if state == GameState.TITLE else (Vector2(0.86, 0.86) if (_stampede_warn_timer > 0.0 or _stampede_rumble_timer > 0.0) else Vector2(0.95, 0.95))
+	_camera.zoom = _camera.zoom.lerp(target_zoom, minf(delta * 5.5, 1.0))
 
 	if _shake_intensity > 0.1:
 		_camera.offset = Vector2(randf_range(-_shake_intensity, _shake_intensity), randf_range(-_shake_intensity, _shake_intensity))
@@ -897,6 +908,7 @@ func _process(delta: float) -> void:
 
 	# Tick active Battle-Mower Signature Ultimate (Lightning / Magma / Expanding Blade Wave / Starfall!)
 	var ult_cut := _tick_vehicle_ultimate(delta)
+	_tick_stampede_avalanche(delta)
 	_tick_dropped_coins(delta)
 	if _boss_destroy_toast_cd > 0.0:
 		_boss_destroy_toast_cd = maxf(0.0, _boss_destroy_toast_cd - delta)
@@ -1777,8 +1789,13 @@ func _on_animal_interfered(animal: LawnAnimal, kind: LawnAnimal.AnimalType, push
 			_spawn_floating_text("撞飞羊群 +6金!", animal.global_position + Vector2(0, -28), Color(1.0, 0.92, 0.28), 22)
 		elif _mower.apply_stampede_shove(push_dir):
 			_sfx.play_sheep()
-			_shake_intensity = maxf(_shake_intensity, 9.0)
-			_spawn_floating_text("被羊群冲散!", _mower.global_position + Vector2(0, -36), Color(1.0, 0.90, 0.48), 24)
+			_shake_intensity = maxf(_shake_intensity, 15.0)
+			var lost := mini(_round_bonus_coins, 12)
+			_round_bonus_coins -= lost
+			if lost < 6:
+				score = maxi(0, score - 80)
+			_scatter_dropped_coins(_mower.global_position, 3, 4)
+			_spawn_floating_text("被羊潮撞飞! 掉金币!", _mower.global_position + Vector2(0, -40), Color(1.0, 0.56, 0.18), 26, 1.05)
 		return
 	if _mower.is_smash_active() and is_instance_valid(animal):
 		animal.knock_flying(-push_dir)
@@ -1865,43 +1882,106 @@ func _roll_epic_events_for_run(run_num: int) -> void:
 func _trigger_sheep_stampede() -> void:
 	_progress.record_epic_event_seen()
 	var dir_x := _stampede_first_dir if (_stampede_count % 2 == 1) else -_stampede_first_dir
-	var dir_lbl := "从左向右" if dir_x > 0.0 else "从右向左"
-	_hud.show_toast("黄金羊群狂潮%s奔袭！切入阵中剪金羊毛！" % dir_lbl, false)
+	_stampede_active_dir = dir_x
+	_stampede_warn_timer = 1.35
+	_stampede_waves_left = 3
+	_stampede_wave_cd = 0.0
+	_stampede_rumble_timer = 0.0
+	_stampede_bleat_cd = 0.55
+	_hud.show_stampede_warning(dir_x, 1.45)
 	_sfx.play_sheep()
-	_shake_intensity = maxf(_shake_intensity, 6.5)
-	var center := _mower.global_position
-	var start_x := center.x - dir_x * 460.0
-	# Dense 3-row x 5-col charging wall (~420px tall) with Radiant Golden Sheep dead center!
-	for row in range(3):
-		for col in range(5):
-			var is_gold := (row == 1 and col == 2)
-			var sy := center.y + (float(col) - 2.0) * 98.0 + (0.0 if is_gold else randf_range(-12.0, 12.0))
-			var sx := start_x - dir_x * (float(row) * 78.0 + (0.0 if is_gold else randf_range(0.0, 18.0)))
-			var sheep := LawnAnimal.new()
-			sheep.setup_stampede_sheep(Vector2(sx, sy), Vector2(dir_x, 0.0), _mower, is_gold)
-			sheep.interfered_with_mower.connect(_on_animal_interfered)
-			sheep.stampede_graze_step.connect(func(pos: Vector2, rad: float) -> void:
-				if state == GameState.PLAYING and _lawn != null:
-					_lawn.destroy_grass_circle(pos, rad)
-			)
-			if is_gold:
-				sheep.golden_sheep_sheared.connect(_on_golden_sheep_sheared)
-			_world_objects.add_child(sheep)
-			_animals.append(sheep)
+	_shake_intensity = maxf(_shake_intensity, 7.5)
+
+func _tick_stampede_avalanche(delta: float) -> void:
+	# Stage 1: 1.35s Screen-Edge Warning + Building Hoofbeat Rumble!
+	if _stampede_warn_timer > 0.0:
+		_stampede_warn_timer = maxf(0.0, _stampede_warn_timer - delta)
+		var pulse := 4.0 + 2.2 * absf(sin(Time.get_ticks_msec() * 0.022))
+		_shake_intensity = maxf(_shake_intensity, pulse)
+		_stampede_bleat_cd -= delta
+		if _stampede_bleat_cd <= 0.0:
+			_stampede_bleat_cd = 0.65
+			_sfx.play_sheep()
+		if _stampede_warn_timer <= 0.0:
+			# Launch Wave 1 IMMEDIATELY at the mower's LIVE viewport edge!
+			_stampede_rumble_timer = 5.4
+			_spawn_stampede_wave(1)
+			_stampede_waves_left = 2
+			_stampede_wave_cd = 1.05
+		return
+
+	# Stage 2: Rolling 3-Wave Full-Screen-Height Avalanche (36 Sheep total, ALWAYS anchored to live camera!)
+	if _stampede_waves_left > 0:
+		_stampede_wave_cd -= delta
+		if _stampede_wave_cd <= 0.0:
+			var wave_idx := 4 - _stampede_waves_left # 2, then 3
+			_spawn_stampede_wave(wave_idx)
+			_stampede_waves_left -= 1
+			_stampede_wave_cd = 1.05
+
+	if _stampede_rumble_timer > 0.0:
+		_stampede_rumble_timer = maxf(0.0, _stampede_rumble_timer - delta)
+		var thump := 5.2 + 2.8 * absf(sin(Time.get_ticks_msec() * 0.026))
+		_shake_intensity = maxf(_shake_intensity, thump)
+		_stampede_bleat_cd -= delta
+		if _stampede_bleat_cd <= 0.0:
+			_stampede_bleat_cd = 0.85
+			_sfx.play_sheep()
+
+func _spawn_stampede_wave(wave_idx: int) -> void:
+	var dir_x := _stampede_active_dir
+	var cam_c := _camera.position
+	# Spawn RIGHT at the incoming viewport edge so sheep surge onscreen immediately!
+	var edge_x := cam_c.x - dir_x * 340.0
+	var count := 12 if wave_idx == 1 else (14 if wave_idx == 2 else 10)
+	var span_y := 920.0 # Covers the ENTIRE portrait viewport height around the mower!
+	var base_y := _mower.global_position.y
+	var gold_slot := count / 2
+
+	for i in range(count):
+		var is_gold := (wave_idx == 2 and i == gold_slot)
+		var frac := (float(i) / float(maxi(count - 1, 1))) - 0.5
+		var sy := base_y + (randf_range(-58.0, 58.0) if is_gold else (frac * span_y + randf_range(-24.0, 24.0)))
+		var sx := edge_x - dir_x * (0.0 if is_gold else randf_range(0.0, 125.0))
+		var sheep := LawnAnimal.new()
+		sheep.setup_stampede_sheep(Vector2(sx, sy), Vector2(dir_x, 0.0), _mower, is_gold)
+		sheep.interfered_with_mower.connect(_on_animal_interfered)
+		sheep.stampede_graze_step.connect(_on_stampede_graze_step)
+		if is_gold:
+			sheep.golden_sheep_sheared.connect(_on_golden_sheep_sheared)
+		_world_objects.add_child(sheep)
+		_animals.append(sheep)
+
+func _on_stampede_graze_step(pos: Vector2, rad: float) -> void:
+	if state != GameState.PLAYING:
+		return
+	if _lawn != null:
+		_lawn.destroy_grass_circle(pos, rad)
+	# Stampede hooves trample flowers in their path!
+	for i in range(_flowers.size() - 1, -1, -1):
+		var fl: SpecialFlower = _flowers[i]
+		if not is_instance_valid(fl):
+			_flowers.remove_at(i)
+			continue
+		var fd := rad + 18.0
+		if fl.global_position.distance_squared_to(pos) <= fd * fd:
+			_mower.spawn_burst(fl.global_position, 8, fl.get_primary_color(), 140.0)
+			fl.queue_free()
+			_flowers.remove_at(i)
 
 func _on_golden_sheep_sheared(_animal: LawnAnimal, pos: Vector2) -> void:
 	if state != GameState.PLAYING:
 		return
-	score += 1000
-	_round_bonus_coins += 50
-	_run_exp += 36.0 * _run_exp_mult
-	var b_dur := BOOST_DURATION + _run_boost_dur_bonus
+	score += 1200
+	_round_bonus_coins += 60
+	_run_exp += 42.0 * _run_exp_mult
+	var b_dur := maxf(6.0, BOOST_DURATION + _run_boost_dur_bonus)
 	_mower.activate_boost(b_dur, maxf(12.0, b_dur + 4.0))
 	_sfx.play_star(2)
-	_shake_intensity = maxf(_shake_intensity, 10.0)
-	_mower.spawn_burst(pos, 26, Color(1.0, 0.90, 0.22), 250.0)
-	_spawn_floating_text("剪到金羊毛! +1000分 +50金!", pos + Vector2(0, -44), Color(1.0, 0.92, 0.22), 27, 1.4)
-	_hud.show_toast("剪到黄金绵羊！+1000分 +50金 +彩虹冲刺！", true)
+	_shake_intensity = maxf(_shake_intensity, 12.0)
+	_mower.spawn_burst(pos, 26, Color(1.0, 0.90, 0.22), 260.0)
+	_spawn_floating_text("剪到金羊毛! +1200分 +60金!", pos + Vector2(0, -48), Color(1.0, 0.92, 0.22), 28, 1.45)
+	_hud.show_toast("剪到黄金绵羊！+1200分 +60金 +6秒彩虹冲刺！", true)
 
 func _trigger_giant_boss_dog() -> void:
 	_progress.record_epic_event_seen()

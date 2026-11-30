@@ -52,6 +52,7 @@ var _extend_desc_lbl: Label
 var _extend_ad_btn: Button
 var _rogue_icon_cache: Dictionary = {}
 var _skill_rack: ActiveSkillRack
+var _stampede_warn: StampedeWarningOverlay
 
 var _title_overlay: Control
 var _title_logo: TextureRect
@@ -254,6 +255,12 @@ func _build_ui() -> void:
 	_pause_btn.visible = false
 	_pause_btn.pressed.connect(func() -> void: pause_requested.emit())
 	sound_safe.add_child(_pause_btn)
+
+	_stampede_warn = StampedeWarningOverlay.new()
+	_stampede_warn.cute_font = _cute_font
+	_stampede_warn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_stampede_warn.visible = false
+	root.add_child(_stampede_warn)
 
 	_build_pause_overlay(root)
 	_build_roguelite_overlay(root)
@@ -1199,6 +1206,8 @@ func set_playing_ui_visible(vis: bool) -> void:
 		_shield_pill.visible = false
 		_whirlwind_pill.visible = false
 		_status_pill.visible = false
+		if _stampede_warn != null:
+			_stampede_warn.visible = false
 
 func set_pause_overlay_visible(vis: bool) -> void:
 	if _pause_overlay != null:
@@ -1350,6 +1359,14 @@ func set_double_coins_unlock_hint(hint: String) -> void:
 func show_toast(msg: String, is_positive: bool = false) -> void:
 	if _toast_banner != null:
 		_toast_banner.show_message(msg, is_positive)
+
+func show_stampede_warning(dir_x: float, dur: float = 1.45) -> void:
+	if _stampede_warn != null:
+		_stampede_warn.trigger(dir_x, dur)
+
+func hide_stampede_warning() -> void:
+	if _stampede_warn != null:
+		_stampede_warn.visible = false
 
 func update_hud(
 	time_left: float,
@@ -3204,3 +3221,85 @@ class ActiveSkillRack extends Control:
 				draw_style_box(_pill_sb, Rect2(pill_pos, Vector2(pill_w, pill_h)))
 				draw_string_outline(font, Vector2(pill_pos.x, pill_pos.y + 16.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_w, 15, 3, Color(0.10, 0.14, 0.08, 0.85))
 				draw_string(font, Vector2(pill_pos.x, pill_pos.y + 16.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, pill_w, 15, Color(1.0, 0.99, 0.94))
+
+
+# ==============================================================================
+# DRAMATIC SCREEN-EDGE STAMPEDE WARNING OVERLAY (Impossible to miss!)
+# ==============================================================================
+class StampedeWarningOverlay extends Control:
+	var cute_font: Font = null
+	var _dir_x: float = 1.0
+	var _timer: float = 0.0
+	var _max_dur: float = 1.45
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func trigger(dir_x: float, dur: float = 1.45) -> void:
+		_dir_x = 1.0 if dir_x >= 0.0 else -1.0
+		_timer = dur
+		_max_dur = maxf(dur, 0.1)
+		visible = true
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		if not visible:
+			return
+		_timer -= delta
+		if _timer <= 0.0:
+			visible = false
+			return
+		queue_redraw()
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		if w < 100.0 or h < 100.0:
+			return
+		var t := Time.get_ticks_msec() * 0.001
+		var flash := 0.55 + 0.45 * sin(t * 22.0)
+		var fade := clampf(_timer / 0.25, 0.0, 1.0)
+		var alpha := flash * fade
+
+		# 1. Flashing amber-red danger gradient strip along the incoming screen edge!
+		var strip_w := 68.0
+		var is_left := _dir_x > 0.0
+		var x0 := 0.0 if is_left else (w - strip_w)
+		var c_edge := Color(1.0, 0.22, 0.08, 0.62 * alpha)
+		var c_clear := Color(1.0, 0.48, 0.08, 0.0)
+		var pts := PackedVector2Array([
+			Vector2(x0, 0.0), Vector2(x0 + strip_w, 0.0),
+			Vector2(x0 + strip_w, h), Vector2(x0, h),
+		])
+		var cols := PackedColorArray([c_edge, c_clear, c_clear, c_edge]) if is_left else PackedColorArray([c_clear, c_edge, c_edge, c_clear])
+		draw_polygon(pts, cols)
+
+		# 2. Animated directional warning arrows marching along the incoming edge!
+		var march := fposmod(t * 72.0, 26.0)
+		var ax := (24.0 + march) if is_left else (w - 24.0 - march)
+		var rows := 6
+		for i in range(rows):
+			var ay := h * (0.18 + float(i) * 0.125)
+			var tri := PackedVector2Array([
+				Vector2(ax + _dir_x * 16.0, ay),
+				Vector2(ax - _dir_x * 10.0, ay - 14.0),
+				Vector2(ax - _dir_x * 10.0, ay + 14.0),
+			])
+			draw_colored_polygon(tri, Color(1.0, 0.90, 0.18, 0.95 * alpha))
+
+		# 3. Bold flashing warning banner across upper-middle screen!
+		var font := cute_font if cute_font != null else ThemeDB.fallback_font
+		var bw := minf(w - 36.0, 440.0)
+		var bh := 66.0
+		var bx := (w - bw) * 0.5
+		var by := h * 0.22
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.76, 0.14, 0.06, 0.92 * fade)
+		sb.border_color = Color(1.0, 0.88, 0.22, 0.98 * fade)
+		sb.set_border_width_all(4)
+		sb.set_corner_radius_all(22)
+		draw_style_box(sb, Rect2(bx, by, bw, bh))
+		var dir_txt := "左侧" if is_left else "右侧"
+		var msg := "羊群大暴走从%s冲来！" % dir_txt
+		draw_string_outline(font, Vector2(bx, by + 42.0), msg, HORIZONTAL_ALIGNMENT_CENTER, bw, 25, 5, Color(0.24, 0.04, 0.02, 0.95 * fade))
+		draw_string(font, Vector2(bx, by + 42.0), msg, HORIZONTAL_ALIGNMENT_CENTER, bw, 25, Color(1.0, 0.96, 0.72, fade))

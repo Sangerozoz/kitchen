@@ -316,13 +316,13 @@ func apply_stampede_shove(herd_dir: Vector2) -> bool:
 	if animal_grace_timer > 0.0:
 		return false
 	if is_shield_active():
-		spawn_burst(global_position, 10, Color(0.32, 0.88, 1.0), 160.0)
+		spawn_burst(global_position, 14, Color(0.32, 0.90, 1.0), 190.0)
 		animal_grace_timer = 0.65
 		return false
-	_knockback_vel = herd_dir.normalized() * (460.0 * (0.55 + 0.45 * debuff_mult))
-	rock_stun_timer = maxf(rock_stun_timer, 0.72 * (0.45 + 0.55 * debuff_mult))
-	animal_grace_timer = 0.55
-	spawn_burst(global_position, 12, Color(0.98, 0.96, 0.88), 165.0)
+	_knockback_vel = herd_dir.normalized() * (620.0 * (0.58 + 0.42 * debuff_mult))
+	rock_stun_timer = maxf(rock_stun_timer, 1.35 * (0.48 + 0.52 * debuff_mult))
+	animal_grace_timer = 0.68
+	spawn_burst(global_position, 20, Color(0.99, 0.97, 0.90), 220.0)
 	return true
 
 func apply_giant_boss_hit(push_dir: Vector2, is_tail_swipe: bool = false) -> bool:
