@@ -410,9 +410,36 @@ func _start_infinite_run() -> void:
 func _start_game_with_ad_buff() -> void:
 	_progress.trial_mower = ""
 	_start_infinite_run()
-	fever_timer = FEVER_DURATION
-	_mower.activate_boost(BOOST_DURATION, 10.0)
-	_spawn_floating_text("开局狂热 2× + 彩虹冲刺!", Vector2(0, -44), Color(1.0, 0.92, 0.24), 26, 1.3)
+
+	# 1. Permanent starter build boost (stays for the entire 90s run!)
+	_apply_single_roguelite_upgrade("blade")
+	_apply_single_roguelite_upgrade("blade")
+	_apply_single_roguelite_upgrade("speed")
+	_apply_single_roguelite_upgrade("speed")
+	_apply_single_roguelite_upgrade("magnet")
+	_apply_single_roguelite_upgrade("magnet")
+	_apply_single_roguelite_upgrade("flower_rate")
+
+	# 2. Explosive 10~15s Opening God-Mode Blitz (Giant Blade + Hyper Speed + Flower Sea + Auto-Magnet + Shield!)
+	_mower.activate_temp_whirlwind(15.0)
+	_mower.activate_temp_overdrive(12.0)
+	_mower.activate_temp_invincible(10.0)
+	_run_blackhole_timer = 15.0
+	_run_blackhole_max = 15.0
+	_run_flower_rain_timer = 10.0
+	_run_flower_rain_max = 10.0
+	_flower_rain_spawn_accum = 0.0
+	_spawn_flower_rain_burst(20)
+	fever_timer = maxf(fever_timer, 12.0)
+	_mower.activate_boost(12.0, 14.0)
+
+	# 3. Celebratory god-mode launch VFX & feedback!
+	_sfx.play_star(2)
+	_shake_intensity = maxf(_shake_intensity, 9.0)
+	_mower.spawn_burst(Vector2.ZERO, 26, Color(1.0, 0.90, 0.22), 260.0)
+	_spawn_floating_text("开局神装暴走! 巨刃·极速·花海·吸星!", Vector2(0, -48), Color(1.0, 0.94, 0.24), 26, 1.5)
+	_hud.show_toast("开局冲刺神装已激活：巨型刀盘·高移速·满屏花海·自动吸道具！", true)
+	_update_hud_frame(true)
 
 func _spawn_opening_sightline_goodies() -> void:
 	# Guarantee vibrant sightlines on frame 1 around (0,0) so the meadow immediately feels alive!
