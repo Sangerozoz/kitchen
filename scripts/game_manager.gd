@@ -475,13 +475,23 @@ func _spawn_opening_sightline_goodies() -> void:
 			has_nearby_flower = true
 			break
 	if not has_nearby_flower:
-		var fl := SpecialFlower.new()
+		var fl := _new_special_flower()
 		fl.setup(Vector2(-155.0, -175.0), SpecialFlower.FlowerKind.SUNFLOWER, 999.0)
 		fl.lifetime_paused = true
 		fl.collected.connect(_on_flower_collected)
 		fl.expired.connect(func(f: SpecialFlower) -> void: _flowers.erase(f))
 		_world_objects.add_child(fl)
 		_flowers.append(fl)
+
+	# Guarantee 2 visible starter Skill Props right on the opening lawn (zero-popup pickup discovery!)
+	var has_nearby_skill := false
+	for bp in _boost_pickups:
+		if is_instance_valid(bp) and bp.skill_id != "" and bp.global_position.length() < 360.0:
+			has_nearby_skill = true
+			break
+	if not has_nearby_skill:
+		_spawn_map_skill_prop(Vector2(-135.0, -245.0), "blade")
+		_spawn_map_skill_prop(Vector2(165.0, -135.0), "orbit" if randf() < 0.5 else "speed")
 
 	var has_nearby_animal := false
 	for a in _animals:
@@ -527,7 +537,7 @@ func _on_chunk_created(cc: Vector2i, rect: Rect2) -> void:
 			var bank_ang := randf() * TAU
 			var bank_p := pond_pos + Vector2(cos(bank_ang), sin(bank_ang)) * (ext_r + 36.0)
 			_lawn.spawn_special_patch(bank_p, 48.0, true)
-			var shore_fl := SpecialFlower.new()
+			var shore_fl := _new_special_flower()
 			shore_fl.setup(pond_pos + Vector2(cos(bank_ang + 1.9), sin(bank_ang + 1.9)) * (ext_r + 30.0), SpecialFlower.FlowerKind.BLUE_BELL, 999.0)
 			shore_fl.lifetime_paused = true
 			shore_fl.collected.connect(_on_flower_collected)
@@ -578,7 +588,7 @@ func _on_chunk_created(cc: Vector2i, rect: Rect2) -> void:
 	for _fi in range(fl_n):
 		var f_pos := _pick_chunk_pos(rect, 66.0, Vector2.ZERO if near_origin else Vector2(1e9, 1e9), 130.0, placed, 62.0)
 		if f_pos.x > -9e8:
-			var fl := SpecialFlower.new()
+			var fl := _new_special_flower()
 			fl.setup(f_pos, fl_kinds[randi() % fl_kinds.size()], 999.0)
 			fl.lifetime_paused = true
 			fl.collected.connect(_on_flower_collected)
@@ -602,6 +612,18 @@ func _on_chunk_created(cc: Vector2i, rect: Rect2) -> void:
 				_world_objects.add_child(bp)
 				_boost_pickups.append(bp)
 				placed.append({"pos": b_pos, "rad": 28.0})
+
+	# 4.5. Map Skill Props (all upgrade skills live directly on the lawn — drive into whichever you want!)
+	var skill_n := 2 if (is_climax and randf() < 0.72) else (2 if (not near_origin and randf() < 0.44) else (1 if randf() < 0.92 else 0))
+	var chunk_skill_ids: Array[String] = []
+	for _si in range(skill_n):
+		var s_pos := _pick_chunk_pos(rect, 84.0, Vector2.ZERO if near_origin else Vector2(1e9, 1e9), 155.0, placed, 84.0)
+		if s_pos.x > -9e8:
+			var sid := _pick_weighted_skill_id(chunk_skill_ids)
+			if sid != "":
+				chunk_skill_ids.append(sid)
+				_spawn_map_skill_prop(s_pos, sid)
+				placed.append({"pos": s_pos, "rad": 36.0})
 
 	# 5. Lively Wandering Animals (slightly livelier early dogs & mud pigs!)
 	if _animals.size() < 12 and randf() < 0.78:
@@ -933,6 +955,8 @@ func _process(delta: float) -> void:
 	# 1. Mow grass beneath mower deck + all Orbiting Roguelite Blades ("环绕飞刃")!
 	var active_cut_r := _mower.get_active_cut_radius()
 	var cut_res := _lawn.mow_circle(_mower.global_position, active_cut_r)
+	if int(cut_res["normal"]) + int(cut_res["special"]) > 0:
+		_mower.show_cosmetic_cut()
 	var normal_cut: int = int(cut_res["normal"]) + int(ult_cut["normal"])
 	var special_cut: int = int(cut_res["special"]) + int(ult_cut["special"])
 
@@ -973,11 +997,10 @@ func _process(delta: float) -> void:
 		_mower.spawn_cut_particles(special_cut > 0, total_cut)
 		_sfx.play_cut(special_cut > 0)
 
-		# Feed In-Run Roguelite EXP Bar (boosted by 学霸割草!)
+		# Feed In-Run EXP Bar (levels up seamlessly with zero popup — drops 3 skill props ahead!)
 		_run_exp += (float(total_cut) + float(special_cut) * 0.7) * _run_exp_mult
 		if _run_exp >= _run_exp_next:
 			_trigger_roguelite_level_up()
-			return
 
 		if special_cut > 0:
 			_special_popup_accum += int(round(float(special_cut * 4 * fever_mult) * blade_mult))
@@ -1007,13 +1030,13 @@ func _process(delta: float) -> void:
 			if fl.try_collect(_mower.global_position, active_cut_r * 0.76):
 				_flowers.remove_at(i)
 
-	# 3. Rainbow Turbo Boost & Boss Skill Loot pickup collection (+ Magnet / Blackhole pull!)
+	# 3. Rainbow Turbo Boost & Map/Drop Skill Prop collection (+ Magnet / Blackhole pull!)
 	for i in range(_boost_pickups.size() - 1, -1, -1):
 		var bp := _boost_pickups[i]
 		if not is_instance_valid(bp):
 			_boost_pickups.remove_at(i)
 		else:
-			var bp_pull_r := maxf(pull_r, 165.0) if (bp.skill_id != "" and bp.collect_grace <= 0.0) else pull_r
+			var bp_pull_r := maxf(pull_r, 165.0) if (bp.is_boss_drop and bp.collect_grace <= 0.0) else pull_r
 			if bp_pull_r > 0.0 and bp.collect_grace <= 0.0:
 				var d_bp := bp.global_position.distance_to(_mower.global_position)
 				if d_bp < bp_pull_r and d_bp > 8.0:
@@ -1168,21 +1191,95 @@ func _trigger_roguelite_level_up() -> void:
 	_run_exp = maxf(0.0, _run_exp - _run_exp_next)
 	_run_level += 1
 	var step := float(_run_level - 1)
-	# Balanced ramp: measured early growth -> explosive post-50s climax!
+	# Balanced ramp: smooth zero-interruption level-ups -> drop 3 skill props ahead on the lawn!
 	_run_exp_next = 95.0 + step * 68.0 + step * step * 9.5
 
-	state = GameState.ROGUE_PICK
-	_mower.control_enabled = false
-	_mower.joystick_input = Vector2.ZERO
-	_mower.set_physics_process(false)
-	for a in _animals:
-		if is_instance_valid(a):
-			a.set_physics_process(false)
-	_sfx.stop_engine()
+	# Seamless no-popup reward: bonus score + coins + 3 skill props launched ahead of the mower!
+	score += 200
+	_round_bonus_coins += 10
 	_sfx.play_star(2)
+	_mower.spawn_burst(_mower.global_position, 22, Color(1.0, 0.90, 0.24), 220.0)
+	_spawn_floating_text("升级 Lv.%d! 前方空投技能!" % _run_level, _mower.global_position + Vector2(0, -48), Color(1.0, 0.94, 0.24), 25, 1.35)
 
-	_present_roguelite_choices([])
-	_update_hud_frame()
+	var fwd_ang := _mower.facing_angle
+	var launch_origin := _mower.global_position + Vector2.from_angle(fwd_ang) * 70.0
+	var drop_ids: Array[String] = []
+	for _i in range(3):
+		var sid := _pick_weighted_skill_id(drop_ids)
+		if sid != "":
+			drop_ids.append(sid)
+	var fan_angles: Array[float] = [-0.62, 0.0, 0.62]
+	var cute_f := _hud.get_cute_font()
+	for i in range(drop_ids.size()):
+		var cid := drop_ids[i]
+		var def: Dictionary = SKILL_CATALOG[cid]
+		var ang: float = fwd_ang + fan_angles[i % fan_angles.size()]
+		var launch_v := Vector2.from_angle(ang) * (240.0 if i == 1 else 215.0)
+		var bp := BoostPickup.new()
+		bp.setup_skill_drop(
+			launch_origin,
+			cid,
+			String(def.get("title", "随机技能")),
+			def.get("accent", Color(1.0, 0.78, 0.16)),
+			_hud.get_skill_icon(String(def.get("icon", cid))),
+			cute_f,
+			launch_v,
+			22.0,
+			String(def.get("rarity", "common")),
+			false
+		)
+		bp.collected.connect(_on_boost_pickup_collected)
+		bp.expired.connect(func(p: BoostPickup) -> void: _boost_pickups.erase(p))
+		_world_objects.add_child(bp)
+		_boost_pickups.append(bp)
+
+	_update_hud_frame(true)
+
+func _spawn_map_skill_prop(pos: Vector2, cid: String) -> void:
+	if not SKILL_CATALOG.has(cid):
+		return
+	var def: Dictionary = SKILL_CATALOG[cid]
+	var bp := BoostPickup.new()
+	bp.setup_map_skill(
+		pos,
+		cid,
+		String(def.get("title", "随机技能")),
+		def.get("accent", Color(1.0, 0.78, 0.16)),
+		String(def.get("rarity", "common")),
+		_hud.get_skill_icon(String(def.get("icon", cid))),
+		_hud.get_cute_font()
+	)
+	bp.collected.connect(_on_boost_pickup_collected)
+	bp.expired.connect(func(p: BoostPickup) -> void: _boost_pickups.erase(p))
+	_world_objects.add_child(bp)
+	_boost_pickups.append(bp)
+
+func _pick_weighted_skill_id(exclude_ids: Array[String]) -> String:
+	var elapsed := _get_elapsed_run_time()
+	var pool: Array[Dictionary] = []
+	var fallback: Array[Dictionary] = []
+	for key in SKILL_CATALOG.keys():
+		var cid := String(key)
+		var def: Dictionary = SKILL_CATALOG[cid]
+		var rarity := String(def.get("rarity", "common"))
+		if elapsed < 20.0 and rarity == "legendary":
+			continue
+		var is_timed := bool(def.get("is_timed", false))
+		if not is_timed:
+			var cur_lv := int(_run_picks.get(cid, 0))
+			if cur_lv >= int(def.get("max_lv", 10)):
+				continue
+		if cid in exclude_ids:
+			fallback.append(def)
+		else:
+			pool.append(def)
+	if not pool.is_empty():
+		var picked := _weighted_pop(pool)
+		return String(picked.get("id", ""))
+	if not fallback.is_empty():
+		var picked_fb := _weighted_pop(fallback)
+		return String(picked_fb.get("id", ""))
+	return ""
 
 func _get_elapsed_run_time() -> float:
 	if _extend_time_used:
@@ -1514,6 +1611,11 @@ func _tick_vehicle_ultimate(delta: float) -> Dictionary:
 
 	return {"normal": cut_n, "special": cut_s}
 
+func _new_special_flower() -> SpecialFlower:
+	var flower := SpecialFlower.new()
+	flower.meadow_art = _lawn.yard_theme == 0
+	return flower
+
 func _spawn_flower_rain_burst(count: int) -> void:
 	var fl_kinds := [SpecialFlower.FlowerKind.SUNFLOWER, SpecialFlower.FlowerKind.MAGENTA_STAR, SpecialFlower.FlowerKind.BLUE_BELL]
 	var center := _mower.global_position
@@ -1524,7 +1626,7 @@ func _spawn_flower_rain_burst(count: int) -> void:
 		var ang := randf() * TAU
 		var rad := randf_range(85.0, 345.0)
 		var pos := center + Vector2(cos(ang), sin(ang)) * rad + fwd * randf_range(0.0, 90.0)
-		var fl := SpecialFlower.new()
+		var fl := _new_special_flower()
 		fl.setup(pos, fl_kinds[randi() % fl_kinds.size()], 6.5)
 		fl.lifetime_paused = false
 		fl.is_bonus_rain = true
@@ -1540,7 +1642,7 @@ func _spawn_instant_rainbow_meadow() -> void:
 		var ang := randf() * TAU + float(i) * PI
 		var p_pos := center + Vector2(cos(ang), sin(ang)) * randf_range(125.0, 210.0)
 		_lawn.spawn_special_patch(p_pos, randf_range(56.0, 74.0), i % 2 == 0)
-		var fl := SpecialFlower.new()
+		var fl := _new_special_flower()
 		fl.setup(p_pos + Vector2(randf_range(-28.0, 28.0), randf_range(-28.0, 28.0)), fl_kinds[randi() % fl_kinds.size()], 999.0)
 		fl.lifetime_paused = true
 		fl.collected.connect(_on_flower_collected)
@@ -1745,11 +1847,23 @@ func _on_flower_collected(flower: SpecialFlower) -> void:
 func _on_boost_pickup_collected(pickup: BoostPickup) -> void:
 	var world_pos := pickup.global_position
 	if pickup.skill_id != "":
+		var def: Dictionary = SKILL_CATALOG.get(pickup.skill_id, {})
+		var is_timed := bool(def.get("is_timed", false))
+		var cur_lv := int(_run_picks.get(pickup.skill_id, 0))
+		var max_lv := int(def.get("max_lv", 10))
+		if not is_timed and cur_lv >= max_lv:
+			score += 300
+			_round_bonus_coins += 30
+			_sfx.play_star(2)
+			_mower.spawn_burst(world_pos, 18, Color(1.0, 0.90, 0.24), 200.0)
+			_spawn_floating_text("技能已满级 +30金!", world_pos + Vector2(0, -34), Color(1.0, 0.92, 0.26), 24, 1.15)
+			_update_hud_frame(true)
+			return
 		var msg := _apply_single_roguelite_upgrade(pickup.skill_id)
 		score += 150
 		_sfx.play_star(2)
 		_mower.spawn_burst(world_pos, 20, pickup.skill_accent, 210.0)
-		_spawn_floating_text("获得技能: %s" % msg, world_pos + Vector2(0, -34), pickup.skill_accent.lightened(0.32), 25, 1.3)
+		_spawn_floating_text(msg, world_pos + Vector2(0, -34), pickup.skill_accent.lightened(0.32), 25, 1.25)
 		_update_hud_frame(true)
 		return
 	var b_dur := BOOST_DURATION + _run_boost_dur_bonus
@@ -2083,7 +2197,9 @@ func _spawn_boss_departure_loot(boss_pos: Vector2, survived_unhit: bool) -> void
 			_hud.get_skill_icon(String(def.get("icon", cid))),
 			cute_f,
 			launch_v,
-			22.0
+			22.0,
+			String(def.get("rarity", "common")),
+			true
 		)
 		bp.collected.connect(_on_boost_pickup_collected)
 		bp.expired.connect(func(p: BoostPickup) -> void: _boost_pickups.erase(p))
