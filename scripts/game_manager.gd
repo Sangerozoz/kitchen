@@ -323,7 +323,7 @@ func _start_infinite_run() -> void:
 	_clear_world_objects()
 	_run_level = 1
 	_run_exp = 0.0
-	_run_exp_next = 95.0
+	_run_exp_next = 140.0
 	_run_picks.clear()
 	_run_perm_order.clear()
 	_run_coin_mult = 1.0
@@ -1178,7 +1178,7 @@ func _build_skill_card_desc(cid: String, cur_lv: int) -> String:
 		"armor":
 			return "抗控%d%%→%d%%\n满级完全免疫干扰" % [cur_lv * 10, nxt * 10]
 		"exp":
-			return "经验+%d%%→+%d%%\n更快触发升级奖励" % [_exp_bonus_pct(cur_lv), _exp_bonus_pct(nxt)]
+			return "经验+%d%%→+%d%%\n更快升级领高分金币" % [_exp_bonus_pct(cur_lv), _exp_bonus_pct(nxt)]
 		"magnet":
 			return "吸花范围 %d→%d\n自动吸花与加速" % [_magnet_rad_for_lv(cur_lv), _magnet_rad_for_lv(nxt)]
 		"rainbow_rate":
@@ -1191,48 +1191,14 @@ func _trigger_roguelite_level_up() -> void:
 	_run_exp = maxf(0.0, _run_exp - _run_exp_next)
 	_run_level += 1
 	var step := float(_run_level - 1)
-	# Balanced ramp: smooth zero-interruption level-ups -> drop 3 skill props ahead on the lawn!
-	_run_exp_next = 95.0 + step * 68.0 + step * step * 9.5
+	# Well-paced pure score & coin level-up bonus (skills live cleanly as static map props!)
+	_run_exp_next = 140.0 + step * 95.0 + step * step * 14.0
 
-	# Seamless no-popup reward: bonus score + coins + 3 skill props launched ahead of the mower!
-	score += 200
-	_round_bonus_coins += 10
+	score += 300
+	_round_bonus_coins += 15
 	_sfx.play_star(2)
-	_mower.spawn_burst(_mower.global_position, 22, Color(1.0, 0.90, 0.24), 220.0)
-	_spawn_floating_text("升级 Lv.%d! 前方空投技能!" % _run_level, _mower.global_position + Vector2(0, -48), Color(1.0, 0.94, 0.24), 25, 1.35)
-
-	var fwd_ang := _mower.facing_angle
-	var launch_origin := _mower.global_position + Vector2.from_angle(fwd_ang) * 70.0
-	var drop_ids: Array[String] = []
-	for _i in range(3):
-		var sid := _pick_weighted_skill_id(drop_ids)
-		if sid != "":
-			drop_ids.append(sid)
-	var fan_angles: Array[float] = [-0.62, 0.0, 0.62]
-	var cute_f := _hud.get_cute_font()
-	for i in range(drop_ids.size()):
-		var cid := drop_ids[i]
-		var def: Dictionary = SKILL_CATALOG[cid]
-		var ang: float = fwd_ang + fan_angles[i % fan_angles.size()]
-		var launch_v := Vector2.from_angle(ang) * (240.0 if i == 1 else 215.0)
-		var bp := BoostPickup.new()
-		bp.setup_skill_drop(
-			launch_origin,
-			cid,
-			String(def.get("title", "随机技能")),
-			def.get("accent", Color(1.0, 0.78, 0.16)),
-			_hud.get_skill_icon(String(def.get("icon", cid))),
-			cute_f,
-			launch_v,
-			22.0,
-			String(def.get("rarity", "common")),
-			false
-		)
-		bp.collected.connect(_on_boost_pickup_collected)
-		bp.expired.connect(func(p: BoostPickup) -> void: _boost_pickups.erase(p))
-		_world_objects.add_child(bp)
-		_boost_pickups.append(bp)
-
+	_mower.spawn_burst(_mower.global_position, 20, Color(1.0, 0.90, 0.24), 210.0)
+	_spawn_floating_text("升级 Lv.%d! +300分 +15金!" % _run_level, _mower.global_position + Vector2(0, -48), Color(1.0, 0.94, 0.24), 25, 1.25)
 	_update_hud_frame(true)
 
 func _spawn_map_skill_prop(pos: Vector2, cid: String) -> void:
