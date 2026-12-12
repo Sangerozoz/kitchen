@@ -13,6 +13,7 @@ var age: float = 0.0
 var is_collected: bool = false
 var lifetime_paused: bool = false
 var is_bonus_rain: bool = false
+var meadow_art: bool = false
 
 var _phase: float = 0.0
 var _bloom_scale: float = 0.0
@@ -73,6 +74,9 @@ func _draw() -> void:
 		pop *= blink
 
 	var primary := get_primary_color()
+	if meadow_art:
+		_draw_meadow_flower(t, remain, pop, primary)
+		return
 
 	# Lightweight crisp cartoon flower (~14 draw calls instead of 48 -> 3.5x faster during Flower Rain!)
 	var halo_r := (25.0 + 4.0 * sin(t * 4.0)) * pop
@@ -102,3 +106,48 @@ func _draw() -> void:
 		var ang := t * 2.4 + float(i) * PI
 		var sp := Vector2(cos(ang), sin(ang)) * (20.0 * pop)
 		draw_circle(sp, 2.6 * pop, Color(1.0, 1.0, 0.88, 0.90))
+
+func _draw_meadow_flower(t: float, remain: float, pop: float, primary: Color) -> void:
+	var center := Vector2(sin(t * 2.0) * 1.6, -3.0) * pop
+	var stem_base := Vector2(0.0, 12.0) * pop
+	draw_set_transform(stem_base, 0.0, Vector2(1.65, 0.55))
+	draw_circle(Vector2.ZERO, 12.0 * pop, Color(0.09, 0.23, 0.09, 0.33), true, -1.0, true)
+	draw_set_transform(Vector2.ZERO)
+	draw_circle(Vector2.ZERO, 22.0 * pop, Color(primary, 0.13), true, -1.0, true)
+	draw_line(stem_base, center, Color(0.16, 0.43, 0.17), 2.8 * pop, true)
+	draw_colored_polygon(PackedVector2Array([
+		stem_base, Vector2(-11.0, 4.0) * pop, Vector2(-8.0, 12.0) * pop,
+		Vector2(0.0, 14.0) * pop, Vector2(10.0, 8.0) * pop, Vector2(12.0, 2.0) * pop,
+	]), Color(0.30, 0.62, 0.23))
+	if not lifetime_paused and remain < 0.99:
+		draw_arc(Vector2.ZERO, 22.0 * pop, -PI * 0.5, -PI * 0.5 + TAU * remain, 18, Color(1.0, 0.97, 0.79, 0.80), 1.8, true)
+
+	match kind:
+		FlowerKind.SUNFLOWER:
+			for i in range(9):
+				var angle := TAU * float(i) / 9.0
+				var petal_center := center + Vector2.from_angle(angle) * (10.2 * pop)
+				draw_circle(petal_center, 5.4 * pop, Color("ffc345"), true, -1.0, true)
+			draw_circle(center, 8.4 * pop, Color("753d20"), true, -1.0, true)
+			draw_circle(center + Vector2(-2.0, -2.0) * pop, 3.5 * pop, Color("a26432"), true, -1.0, true)
+		FlowerKind.MAGENTA_STAR:
+			var petals := PackedVector2Array()
+			for i in range(10):
+				var direction := Vector2.from_angle(-PI * 0.5 + float(i) * TAU / 10.0)
+				var radius := 17.5 if i % 2 == 0 else 7.2
+				petals.append(center + direction * Vector2(1.15, 0.76) * (radius * pop))
+			draw_colored_polygon(petals, Color("f86bb2"))
+			draw_circle(center, 5.1 * pop, Color("b83278"), true, -1.0, true)
+			draw_circle(center + Vector2(-1.0, -1.0) * pop, 2.6 * pop, Color("fff6a8"), true, -1.0, true)
+		FlowerKind.BLUE_BELL:
+			var bell := PackedVector2Array([
+				Vector2(-3.0, -15.0), Vector2(3.0, -15.0), Vector2(6.0, -9.0),
+				Vector2(7.0, 1.0), Vector2(11.0, 8.0), Vector2(6.0, 13.0),
+				Vector2(0.0, 11.0), Vector2(-6.0, 13.0), Vector2(-11.0, 8.0),
+				Vector2(-7.0, 1.0), Vector2(-6.0, -9.0),
+			])
+			for i in range(bell.size()):
+				bell[i] = center + bell[i] * pop
+			draw_colored_polygon(bell, Color("429be7"))
+			draw_line(center + Vector2(-2.0, -10.0) * pop, center + Vector2(-5.0, 4.0) * pop, Color("a4eaff"), 2.6 * pop, true)
+			draw_polyline(PackedVector2Array([bell[8], bell[7], bell[6], bell[5], bell[4]]), Color("82dfff"), 2.0 * pop, true)

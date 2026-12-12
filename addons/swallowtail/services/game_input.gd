@@ -20,6 +20,9 @@ var _inspector: Node = null    # MCPGameInspector, looked up once for playtest i
 
 
 func _ready() -> void:
+	if OS.has_feature("web") or not OS.is_debug_build():
+		set_process(false)
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 

@@ -502,14 +502,16 @@ func _refresh_skins_list() -> void:
 	_style_btn(_skin_tab_blade_btn, "刀刃光效", Color(0.58, 0.34, 0.96) if not is_trail else Color(0.92, 0.88, 0.80), Color(0.32, 0.14, 0.64) if not is_trail else Color(0.64, 0.58, 0.50), Color.WHITE if not is_trail else Color(0.36, 0.24, 0.12))
 
 	if _wardrobe_preview != null:
-		var eq_m := _progress.equipped_mower
 		var p_name := String(ProgressManager.TRAIL_DEFS.get(_preview_trail, {}).get("name", "经典草屑")) if is_trail else String(ProgressManager.BLADE_DEFS.get(_preview_blade, {}).get("name", "原色钢刃"))
 		var is_eq_preview := (_preview_trail == _progress.equipped_trail) if is_trail else (_preview_blade == _progress.equipped_blade)
-		var lbl_txt := ("已装备：%s" % p_name) if is_eq_preview else ("预览中：%s" % p_name)
+		var preview_id := _preview_trail if is_trail else _preview_blade
+		var status := "已装备" if is_eq_preview else ("试看" if _progress.is_skin_unlocked(_skin_tab, preview_id) else "未解锁 · 试看")
+		var lbl_txt := "%s  /  %s" % [p_name, status]
 		_wardrobe_preview.cute_font = cute_font
-		_wardrobe_preview.setup(_tex_mowers.get(eq_m, null), _preview_trail, _preview_blade, lbl_txt)
+		_wardrobe_preview.setup(_tex_mowers.get("rainbow", null), _preview_trail, _preview_blade, lbl_txt, is_trail)
 
 	for ch in _skins_grid.get_children():
+		_skins_grid.remove_child(ch)
 		ch.queue_free()
 
 	var order: Array = ProgressManager.TRAIL_ORDER if is_trail else ProgressManager.BLADE_ORDER
@@ -1235,25 +1237,144 @@ class WardrobePreviewStage extends Control:
 	var _trail_id: String = "default"
 	var _blade_id: String = "default"
 	var _status_text: String = ""
+	var _show_trail := true
+	var _time := 0.0
 
-	func setup(hero_tex: Texture2D, trail_id: String, blade_id: String, status_text: String) -> void:
+	func setup(hero_tex: Texture2D, trail_id: String, blade_id: String, status_text: String, show_trail: bool) -> void:
+		if not show_trail and (_show_trail or _blade_id != blade_id):
+			_time = 0.0
 		_hero_tex = hero_tex
 		_trail_id = trail_id
 		_blade_id = blade_id
 		_status_text = status_text
+		_show_trail = show_trail
 		queue_redraw()
 
-	func _process(_delta: float) -> void:
+	func _process(delta: float) -> void:
 		if is_visible_in_tree():
+			_time += delta
 			queue_redraw()
+
+	const SHOWCASE_SIZE := 156.0
+	# The showcase sprite points down-left. Its rear deck sits above and right of center.
+	const EXHAUST_UV := Vector2(0.65, 0.38)
+	const EXHAUST_AXIS := Vector2(0.82, -0.57)
+
+	func _trail_position(age: float, time: float) -> Vector2:
+		var center := Vector2(size.x * 0.5, size.y * 0.43 + sin(time * 2.4) * 13.0)
+		var length := minf(size.x * 0.38, size.y * 0.88)
+		return center + length * (EXHAUST_AXIS * age + Vector2(0.05, 0.22) * age * age)
+
+	func _showcase_rect(center: Vector2, time: float) -> Rect2:
+		var bob := sin(time * 3.0) * 3.0
+		return Rect2(center - Vector2.ONE * SHOWCASE_SIZE * 0.5 + Vector2(0.0, bob - 8.0), Vector2.ONE * SHOWCASE_SIZE)
+
+	func _ribbon_point(age: float, time: float) -> Vector2:
+		var sprite_rect := _showcase_rect(_trail_position(age, time - age * age * 0.45), time)
+		var wave := sin(age * 5.4 - time * 3.7) * 19.0
+		if _trail_id == "cyber":
+			wave += sin(age * 39.0 - time * 12.0) * 5.0
+		return sprite_rect.position + sprite_rect.size * EXHAUST_UV + Vector2.DOWN * age * age * wave
+
+	func _ribbon_normal(age: float, time: float) -> Vector2:
+		var before := _ribbon_point(maxf(0.0, age - 0.005), time)
+		var after := _ribbon_point(minf(1.0, age + 0.005), time)
+		return (after - before).normalized().orthogonal() * -1.0
+
+	func _draw_ribbon(time: float, palette: Array[Color], width: float) -> void:
+		const SEGMENTS := 28
+		for i in range(SEGMENTS - 1, -1, -1):
+			var near_age := float(i) / SEGMENTS
+			var far_age := float(i + 1) / SEGMENTS
+			var near_point := _ribbon_point(near_age, time)
+			var far_point := _ribbon_point(far_age, time)
+			var near_normal := _ribbon_normal(near_age, time)
+			var far_normal := _ribbon_normal(far_age, time)
+			var near_width := width * pow(1.0 - near_age, 0.75)
+			var far_width := maxf(0.05, width * pow(1.0 - far_age, 0.75))
+			var near_alpha := (1.0 - near_age) * 0.94
+			var far_alpha := (1.0 - far_age) * 0.94
+			var glint := pow(maxf(0.0, sin(near_age * 20.0 - time * 11.0)), 7.0) * 0.27
+
+			for band in range(palette.size()):
+				var top := float(band) / palette.size() - 0.5
+				var bottom := float(band + 1) / palette.size() - 0.5
+				var ink := palette[band].lerp(Color.WHITE, glint)
+				var points := PackedVector2Array([near_point + near_normal * near_width * top, far_point + far_normal * far_width * top,
+					far_point + far_normal * far_width * bottom, near_point + near_normal * near_width * bottom])
+				var colors := PackedColorArray([Color(ink, near_alpha), Color(ink, far_alpha), Color(ink, far_alpha), Color(ink, near_alpha)])
+				draw_polygon(points, colors)
+
+	func _draw_trail(time: float) -> void:
+		var definition: Dictionary = ProgressManager.TRAIL_DEFS[_trail_id]
+		var primary: Color = definition["col1"]
+		var highlight: Color = definition["col2"]
+		var palette: Array[Color] = [primary.darkened(0.20), primary, highlight, primary]
+		var width := 32.0
+		match _trail_id:
+			"default":
+				width = 14.0
+			"sakura":
+				palette = [Color("ee5baf"), primary, highlight, Color("fff3fa"), primary]
+			"flame":
+				palette = [Color("e83936"), primary, highlight, Color("fff3b0"), primary]
+				width = 39.0
+			"cyber":
+				palette = [highlight, Color("3194ff"), Color("edffff"), primary, highlight]
+				width = 27.0
+			"galaxy":
+				palette = [Color("7033be"), Color("dd74ff"), primary, highlight, Color("5076fa")]
+				width = 40.0
+			"gold_ribbon":
+				palette = [Color("c87612"), primary, Color("fff6bd"), highlight, Color("f39821")]
+				width = 38.0
+		_draw_ribbon(time, palette, width)
+		for i in range(17):
+			var age := fposmod(time * 1.05 + float(i) / 17.0, 1.0)
+			var spread := sin(float(i) * 2.39) * (7.0 + age * 24.0)
+			var normal := _ribbon_normal(age, time)
+			var point := _ribbon_point(age, time) + normal * spread * 1.55 * smoothstep(0.0, 0.42, age)
+			var alpha := (1.0 - age) * smoothstep(0.0, 0.1, age)
+			var ink := Color(primary.lerp(highlight, fposmod(i * 0.37, 1.0)), alpha)
+			var scale_factor := lerpf(1.15, 0.55, age)
+			draw_set_transform(point, normal.angle() - PI * 0.5 + sin(time * 6.0 + i) * 0.65, Vector2(-scale_factor, scale_factor))
+			match _trail_id:
+				"sakura":
+					draw_colored_polygon(PackedVector2Array([Vector2(-7, 0), Vector2(-3, -4), Vector2(3, -5), Vector2(8, -2), Vector2(6, 0), Vector2(8, 2), Vector2(2, 5), Vector2(-3, 4)]), ink)
+					draw_line(Vector2(-5, 1), Vector2(3, -1), Color(highlight, alpha), 1.3, true)
+				"flame":
+					draw_colored_polygon(PackedVector2Array([Vector2(-15, 3), Vector2(-5, -5), Vector2(5, -4), Vector2(8, 0), Vector2(5, 4), Vector2(-2, 5)]), ink)
+					draw_line(Vector2(-7, 2), Vector2(4, 0), Color(highlight, alpha), 2.0, true)
+				"cyber":
+					var zigzag := PackedVector2Array([Vector2(-13, 4), Vector2(-5, -4), Vector2(-2, 3), Vector2(8, -4)])
+					draw_polyline(zigzag, Color(primary, alpha * 0.35), 5.5, true)
+					draw_polyline(zigzag, ink, 2.2, true)
+				"galaxy", "gold_ribbon":
+					draw_circle(Vector2.ZERO, 8.5, Color(ink, alpha * 0.24), true, -1.0, true)
+					draw_colored_polygon(PackedVector2Array([Vector2(-7, 0), Vector2(-2, -2), Vector2(0, -7), Vector2(2, -2), Vector2(7, 0), Vector2(2, 2), Vector2(0, 7), Vector2(-2, 2)]), ink)
+					draw_circle(Vector2.ZERO, 1.8, Color.WHITE * Color(1, 1, 1, alpha))
+				_:
+					draw_colored_polygon(PackedVector2Array([Vector2(-8, 2), Vector2(-2, -3), Vector2(7, -2), Vector2(2, 3)]), ink)
+		draw_set_transform(Vector2.ZERO)
+
+	const BladeSpinFX = preload("res://scripts/blade_spin_fx.gd")
+
+	func _draw_blade_attack(center: Vector2, time: float, max_radius: float) -> void:
+		var elapsed := fposmod(time, 1.28) - 0.14
+		if elapsed < 0.0 or elapsed >= BladeSpinFX.DURATION or max_radius < 24.0:
+			return
+		var phase := elapsed / BladeSpinFX.DURATION
+		draw_set_transform(center + Vector2(0.0, 15.0 + sin(time * 3.0) * 3.0), 0.0, Vector2(1.0, 0.48))
+		BladeSpinFX.draw_spin(self, _blade_id, max_radius, BladeSpinFX.spin_angle(2.53, phase), phase)
+		draw_set_transform(Vector2.ZERO)
 
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
 		if w < 80.0 or h < 80.0:
 			return
-		var t := Time.get_ticks_msec() * 0.001
-		var c := Vector2(w * 0.5, h * 0.45)
+		var t := _time
+		var c := _trail_position(0.0, t) if _show_trail else Vector2(w * 0.5, h * 0.40)
 
 		# 1. Soft sunlit circular turf platform glow
 		draw_set_transform(Vector2(c.x, c.y + 42.0), 0.0, Vector2(1.0, 0.36))
@@ -1261,61 +1382,19 @@ class WardrobePreviewStage extends Control:
 		draw_circle(Vector2.ZERO, 88.0, Color(0.98, 0.96, 0.78, 0.22))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-		# 2. Live Animated Blade Aura Ring beneath hero
-		var b_def: Dictionary = ProgressManager.BLADE_DEFS.get(_blade_id, ProgressManager.BLADE_DEFS["default"])
-		var b_c1: Color = b_def.get("col1", Color(0.84, 0.90, 0.96))
-		var b_c2: Color = b_def.get("col2", Color.WHITE)
-		draw_set_transform(Vector2(c.x, c.y + 34.0), 0.0, Vector2(1.0, 0.38))
-		if _blade_id == "celestial":
-			var rcols := [Color(1.0, 0.36, 0.54, 0.92), Color(1.0, 0.80, 0.22, 0.92), Color(0.32, 0.96, 0.66, 0.92), Color(0.30, 0.82, 1.0, 0.92), Color(0.74, 0.46, 1.0, 0.92)]
-			for k in range(5):
-				var a0 := t * 3.4 + float(k) * (TAU / 5.0)
-				draw_arc(Vector2.ZERO, 96.0, a0, a0 + 1.05, 14, rcols[k], 7.0, true)
-			draw_arc(Vector2.ZERO, 82.0, 0.0, TAU, 36, Color(1.0, 0.96, 0.72, 0.82), 3.5, true)
-		elif _blade_id == "plasma":
-			draw_arc(Vector2.ZERO, 96.0, 0.0, TAU, 36, Color(b_c2.r, b_c2.g, b_c2.b, 0.72), 6.0, true)
-			for k in range(3):
-				var a0 := t * 5.2 + float(k) * (TAU / 3.0)
-				draw_arc(Vector2.ZERO, 86.0, a0, a0 + 1.3, 14, Color(b_c1.r, b_c1.g, b_c1.b, 0.96), 5.0, true)
-		elif _blade_id == "magma":
-			var pulse := 0.75 + 0.25 * sin(t * 7.0)
-			draw_arc(Vector2.ZERO, 94.0, 0.0, TAU, 36, Color(b_c1.r, b_c1.g, b_c1.b, 0.88 * pulse), 7.5, true)
-			draw_arc(Vector2.ZERO, 84.0, 0.0, TAU, 36, Color(b_c2.r, b_c2.g, b_c2.b, 0.90), 3.5, true)
-		elif _blade_id == "jade":
-			for k in range(2):
-				var a0 := t * 4.4 + float(k) * PI
-				draw_arc(Vector2.ZERO, 94.0, a0, a0 + 1.9, 18, Color(b_c1.r, b_c1.g, b_c1.b, 0.92), 7.0, true)
-				draw_arc(Vector2.ZERO, 92.0, a0 + 0.2, a0 + 1.5, 14, Color(b_c2.r, b_c2.g, b_c2.b, 0.96), 3.0, true)
-		else:
-			draw_arc(Vector2.ZERO, 88.0, 0.0, TAU, 32, Color(0.92, 0.96, 1.0, 0.45), 3.5, true)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-		# 3. Live Animated Trail Streamer flowing behind the hero!
-		var tr_def: Dictionary = ProgressManager.TRAIL_DEFS.get(_trail_id, ProgressManager.TRAIL_DEFS["default"])
-		var tc1: Color = tr_def.get("col1", Color(0.32, 0.80, 0.28))
-		var tc2: Color = tr_def.get("col2", Color(0.68, 0.94, 0.36))
-		for i in range(18):
-			var phase := fposmod(t * 1.15 + float(i) / 18.0, 1.0)
-			var px := c.x - 14.0 - phase * 145.0
-			var py := c.y + 22.0 + sin(phase * 9.0 + float(i) * 0.7) * (12.0 + phase * 18.0) - phase * 10.0
-			var a := sin(phase * PI) * 0.92
-			var rad := (1.0 - phase * 0.55) * (9.5 if _trail_id != "default" else 6.5)
-			var col := tc1.lerp(tc2, fposmod(float(i) * 0.37, 1.0))
-			col.a = a
-			draw_circle(Vector2(px, py), rad, col)
-			if _trail_id in ["sakura", "galaxy", "gold_ribbon", "cyber"] and i % 3 == 0:
-				draw_circle(Vector2(px, py), rad * 0.45, Color(1.0, 1.0, 1.0, a * 0.9))
+		if _show_trail:
+			_draw_trail(t)
 
 		# 4. Equipped Hero Sprite bobbing smoothly
 		if _hero_tex != null:
-			var bob := sin(t * 3.0) * 3.0
-			var sz := 156.0
-			draw_texture_rect(_hero_tex, Rect2(c.x - sz * 0.5, c.y - sz * 0.5 - 8.0 + bob, sz, sz), false)
+			draw_texture_rect(_hero_tex, _showcase_rect(c, t), false)
+		if not _show_trail:
+			_draw_blade_attack(c, t, minf(w * 0.39, (h * 0.60 - 66.0) / 0.48))
 
 		# 5. Clean Preview Status Pill at Bottom of Stage
 		if _status_text != "":
 			var font := cute_font if cute_font != null else ThemeDB.fallback_font
-			var pw := 268.0
+			var pw := minf(332.0, w - 24.0)
 			var ph := 38.0
 			var pr := Rect2(w * 0.5 - pw * 0.5, h - ph - 2.0, pw, ph)
 			var psb := StyleBoxFlat.new()

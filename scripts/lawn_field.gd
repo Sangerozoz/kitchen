@@ -6,6 +6,12 @@ signal chunk_created(chunk_coord: Vector2i, chunk_rect: Rect2)
 const CELL_SIZE := 16.0
 const CHUNK_CELLS := 40
 const CHUNK_PX := float(CHUNK_CELLS) * CELL_SIZE # 640x640 px per seamless chunk!
+const MEADOW_CARD_SHADER := preload("res://shaders/meadow_cards.gdshader")
+const MEADOW_CARD_MASK := preload("res://assets/sprites/meadow_card_mask.png")
+const WEB_MEADOW_TEXTURE := preload("res://assets/sprites/meadow_web_tile.png")
+
+const MEADOW_CARD_GRID := 44
+const REWARD_SHRUB_SHADER := preload("res://shaders/reward_shrubs.gdshader")
 
 var yard_theme: int = 0
 var mowed_cells: int = 0
@@ -17,6 +23,9 @@ var _dirty_chunks: Dictionary = {}
 var _active_center: Vector2i = Vector2i(999999, 999999)
 var _tex_upload_accum: float = 0.0
 var _chunk_container: Node2D
+var _meadow_card_mesh: ArrayMesh
+var _meadow_batches: Dictionary = {}
+var _reward_shrub_mesh: QuadMesh
 
 func _ready() -> void:
 	z_index = 0
@@ -24,16 +33,29 @@ func _ready() -> void:
 	_chunk_container = Node2D.new()
 	add_child(_chunk_container)
 
+func _free_chunk_resources(ch: Dictionary) -> void:
+	var tr: TextureRect = ch.get("rect", null)
+	if is_instance_valid(tr):
+		var shrubs := tr.get_node_or_null("RewardShrubs") as MultiMeshInstance2D
+		if is_instance_valid(shrubs):
+			shrubs.multimesh = null
+			shrubs.material = null
+		var cards := tr.get_node_or_null("GrassCards") as MultiMeshInstance2D
+		if is_instance_valid(cards):
+			cards.multimesh = null
+			cards.material = null
+		tr.texture = null
+		tr.material = null
+		tr.queue_free()
+	ch.clear()
+
 func reset_infinite_world(theme_id: int, focus_pos: Vector2 = Vector2.ZERO, emit_chunk_events: bool = true) -> void:
 	yard_theme = clampi(theme_id, 0, 4)
 	mowed_cells = 0
 	_fever_strength = 0.0
 	_active_center = Vector2i(999999, 999999)
 	for ch_raw in _chunks.values():
-		var ch: Dictionary = ch_raw
-		var tr: TextureRect = ch.get("rect", null)
-		if is_instance_valid(tr):
-			tr.queue_free()
+		_free_chunk_resources(ch_raw as Dictionary)
 	_chunks.clear()
 	_dirty_chunks.clear()
 	update_focus(focus_pos, emit_chunk_events)
@@ -80,22 +102,20 @@ func update_focus(world_pos: Vector2, emit_chunk_events: bool = true) -> void:
 			if created and emit_chunk_events:
 				chunk_created.emit(cc, get_chunk_rect(cc))
 
-	# Hide chunks > 2 away and FREE distant chunks > 3 away so WebGL VRAM & CPU stay strictly bounded!
+	# Keep a 3x3 render window and strictly bound cached chunks (max 5x5 on Web so iOS WKWebView VRAM stays low!).
+	var evict_dist := 2 if OS.has_feature("web") else 3
 	var to_free: Array[Vector2i] = []
 	for cc_key in _chunks.keys():
 		var cc: Vector2i = cc_key
 		var dist := maxi(absi(cc.x - center_cc.x), absi(cc.y - center_cc.y))
-		if dist > 3:
+		if dist > evict_dist:
 			to_free.append(cc)
-		elif dist > 2:
+		elif dist > 1:
 			var tr: TextureRect = _chunks[cc]["rect"]
 			if tr.visible:
 				tr.visible = false
 	for cc in to_free:
-		var ch: Dictionary = _chunks[cc]
-		var tr: TextureRect = ch.get("rect", null)
-		if is_instance_valid(tr):
-			tr.queue_free()
+		_free_chunk_resources(_chunks[cc] as Dictionary)
 		_chunks.erase(cc)
 		_dirty_chunks.erase(cc)
 
@@ -114,12 +134,18 @@ func _create_chunk(cc: Vector2i) -> void:
 
 	var origin := Vector2(float(cc.x) * CHUNK_PX, float(cc.y) * CHUNK_PX)
 	var mat := ShaderMaterial.new()
+	var use_web_meadow := yard_theme == 0 and OS.has_feature("web")
+	var use_meadow_cards := yard_theme == 0 and not use_web_meadow
 	mat.shader = _shader
 	mat.set_shader_parameter("grid_size", Vector2(CHUNK_CELLS, CHUNK_CELLS))
 	mat.set_shader_parameter("field_size", Vector2(CHUNK_PX, CHUNK_PX))
 	mat.set_shader_parameter("world_origin", origin)
 	mat.set_shader_parameter("yard_theme", yard_theme)
 	mat.set_shader_parameter("fever_strength", _fever_strength)
+	mat.set_shader_parameter("meadow_cards", use_meadow_cards)
+	mat.set_shader_parameter("meadow_web", use_web_meadow)
+	if use_web_meadow:
+		mat.set_shader_parameter("meadow_web_tile", WEB_MEADOW_TEXTURE)
 
 	var tr := TextureRect.new()
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -131,6 +157,8 @@ func _create_chunk(cc: Vector2i) -> void:
 	tr.texture = tex
 	tr.material = mat
 	_chunk_container.add_child(tr)
+	if use_meadow_cards:
+		tr.add_child(_create_meadow_cards(cc, origin, tex))
 
 	_chunks[cc] = {
 		"mowed": mowed_arr,
@@ -140,13 +168,118 @@ func _create_chunk(cc: Vector2i) -> void:
 		"rect": tr,
 		"mat": mat,
 		"dirty": false,
+		"reward_layout_dirty": false,
 	}
+
+func _refresh_reward_shrubs(ch: Dictionary) -> void:
+	var shrub_positions := PackedInt32Array()
+	var special: PackedByteArray = ch["special"]
+	for i in range(special.size()):
+		if special[i] != 0:
+			shrub_positions.append(i)
+	var tile: TextureRect = ch["rect"]
+	var layer := tile.get_node_or_null("RewardShrubs") as MultiMeshInstance2D
+	if shrub_positions.is_empty():
+		if layer != null:
+			layer.visible = false
+		return
+	if layer == null:
+		if _reward_shrub_mesh == null:
+			_reward_shrub_mesh = QuadMesh.new()
+			_reward_shrub_mesh.size = Vector2(25.0, 31.0)
+		var material := ShaderMaterial.new()
+		material.shader = REWARD_SHRUB_SHADER
+		material.set_shader_parameter("lawn_state", ch["tex"])
+		layer = MultiMeshInstance2D.new()
+		layer.name = "RewardShrubs"
+		layer.z_index = 2
+		layer.material = material
+		tile.add_child(layer)
+	layer.visible = true
+	var batch := layer.multimesh
+	if batch == null:
+		batch = MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_2D
+		batch.use_custom_data = true
+		batch.mesh = _reward_shrub_mesh
+		layer.multimesh = batch
+	batch.instance_count = shrub_positions.size()
+	var rng := RandomNumberGenerator.new()
+	var origin := Vector2i(tile.position / CHUNK_PX)
+	for instance in range(shrub_positions.size()):
+		var i := shrub_positions[instance]
+		@warning_ignore("integer_division")
+		var cell := Vector2(i % CHUNK_CELLS, i / CHUNK_CELLS) + Vector2(0.5, 0.5)
+		rng.seed = i + origin.x * 7919 + origin.y * 104729 + 1759
+		var root := cell * CELL_SIZE + Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(-3.0, 3.0))
+		var size := Vector2(rng.randf_range(0.78, 1.05), rng.randf_range(0.77, 1.10))
+		batch.set_instance_transform_2d(instance, Transform2D(0.0, size, 0.0, root))
+		var uv := cell / float(CHUNK_CELLS)
+		batch.set_instance_custom_data(instance, Color(uv.x, uv.y, rng.randf(), rng.randf()))
+
+func _create_meadow_cards(cc: Vector2i, origin: Vector2, state: ImageTexture) -> MultiMeshInstance2D:
+	var pattern := posmod(cc.x, 2) + posmod(cc.y, 2) * 2
+	if not _meadow_batches.has(pattern):
+		_meadow_batches[pattern] = _build_meadow_batch(pattern)
+	var material := ShaderMaterial.new()
+	material.shader = MEADOW_CARD_SHADER
+	material.set_shader_parameter("blade_mask", MEADOW_CARD_MASK)
+	material.set_shader_parameter("lawn_state", state)
+	material.set_shader_parameter("chunk_origin", origin)
+	material.set_shader_parameter("chunk_size", CHUNK_PX)
+	var layer := MultiMeshInstance2D.new()
+	layer.name = "GrassCards"
+	layer.z_index = 1
+	layer.multimesh = _meadow_batches[pattern]
+	layer.material = material
+	return layer
+
+func _build_meadow_batch(pattern: int) -> MultiMesh:
+	if _meadow_card_mesh == null:
+		var vertices := PackedVector2Array()
+		var uvs := PackedVector2Array()
+		var indices := PackedInt32Array()
+		for row in range(3):
+			var v := float(row) / 2.0
+			vertices.append(Vector2(-10.0, (v - 1.0) * 19.0))
+			vertices.append(Vector2(10.0, (v - 1.0) * 19.0))
+			uvs.append(Vector2(0.0, v))
+			uvs.append(Vector2(1.0, v))
+			if row > 0:
+				var i := (row - 1) * 2
+				indices.append_array(PackedInt32Array([i, i + 1, i + 2, i + 1, i + 3, i + 2]))
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_INDEX] = indices
+		_meadow_card_mesh = ArrayMesh.new()
+		_meadow_card_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_2D
+	batch.use_custom_data = true
+	batch.mesh = _meadow_card_mesh
+	batch.instance_count = MEADOW_CARD_GRID * MEADOW_CARD_GRID
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4179 + pattern * 7919
+	var spacing := CHUNK_PX / float(MEADOW_CARD_GRID)
+	for row in range(MEADOW_CARD_GRID):
+		for column in range(MEADOW_CARD_GRID):
+			var root := Vector2(column + rng.randf_range(0.13, 0.87), row + rng.randf_range(0.13, 0.87)) * spacing
+			var i := row * MEADOW_CARD_GRID + column
+			var size := Vector2(rng.randf_range(0.79, 1.19), rng.randf_range(0.63, 1.13))
+			batch.set_instance_transform_2d(i, Transform2D(rng.randf_range(-0.19, 0.19), size, 0.0, root))
+			var uv := root / CHUNK_PX
+			batch.set_instance_custom_data(i, Color(uv.x, uv.y, rng.randf(), rng.randf()))
+
+	return batch
 
 func _get_or_create_chunk(cc: Vector2i) -> Dictionary:
 	if not _chunks.has(cc):
 		_create_chunk(cc)
 		var dist := maxi(absi(cc.x - _active_center.x), absi(cc.y - _active_center.y))
-		if dist > 2:
+		if dist > 1:
 			(_chunks[cc]["rect"] as TextureRect).visible = false
 	return _chunks[cc]
 
@@ -484,6 +617,7 @@ func spawn_special_patch(center: Vector2, radius_px: float, is_flower_turf: bool
 							changed = true
 			if changed:
 				ch["dirty"] = true
+				ch["reward_layout_dirty"] = true
 				_dirty_chunks[cc] = true
 	return painted
 
@@ -501,5 +635,8 @@ func _process(delta: float) -> void:
 		if _chunks.has(cc):
 			var ch: Dictionary = _chunks[cc]
 			(ch["tex"] as ImageTexture).update(ch["img"] as Image)
+			if ch["reward_layout_dirty"]:
+				_refresh_reward_shrubs(ch)
+				ch["reward_layout_dirty"] = false
 			ch["dirty"] = false
 	_dirty_chunks.clear()

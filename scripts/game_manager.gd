@@ -92,6 +92,8 @@ var _animals: Array[LawnAnimal] = []
 var _flowers: Array[SpecialFlower] = []
 var _boost_pickups: Array[BoostPickup] = []
 var _mud_puddles: Array[MudPuddle] = []
+var _floating_texts: Array[FloatingText] = []
+var _last_blackhole_spawn_elapsed: float = -99.0
 
 func _ready() -> void:
 	if OS.has_feature("web"):
@@ -269,6 +271,7 @@ func _clear_world_objects() -> void:
 	_flowers.clear()
 	_boost_pickups.clear()
 	_mud_puddles.clear()
+	_floating_texts.clear()
 
 func _setup_title_preview() -> void:
 	_clear_world_objects()
@@ -333,7 +336,8 @@ func _start_infinite_run() -> void:
 	_run_flower_rate_lv = 0
 	_run_boost_dur_bonus = 0.0
 	_run_blackhole_timer = 0.0
-	_run_blackhole_max = 14.0
+	_run_blackhole_max = 10.0
+	_last_blackhole_spawn_elapsed = -99.0
 	_run_golden_fever_timer = 0.0
 	_run_golden_fever_max = 15.0
 	_run_flower_rain_timer = 0.0
@@ -1031,12 +1035,19 @@ func _process(delta: float) -> void:
 				_flowers.remove_at(i)
 
 	# 3. Rainbow Turbo Boost & Map/Drop Skill Prop collection (+ Magnet / Blackhole pull!)
+	# Note: Blackhole ("全屏吸星") vacuums all Flowers/Boosts across the full screen (680px),
+	# while keeping Map Skill Props within a controlled range so off-screen skills don't blindly chain-trigger!
+	var skill_pull_r := maxf(_run_magnet_radius, 220.0) if _run_blackhole_timer > 0.0 else _run_magnet_radius
 	for i in range(_boost_pickups.size() - 1, -1, -1):
 		var bp := _boost_pickups[i]
 		if not is_instance_valid(bp):
 			_boost_pickups.remove_at(i)
 		else:
-			var bp_pull_r := maxf(pull_r, 165.0) if (bp.is_boss_drop and bp.collect_grace <= 0.0) else pull_r
+			var bp_pull_r := pull_r
+			if bp.is_boss_drop and bp.collect_grace <= 0.0:
+				bp_pull_r = maxf(pull_r, 165.0)
+			elif bp.skill_id != "":
+				bp_pull_r = skill_pull_r
 			if bp_pull_r > 0.0 and bp.collect_grace <= 0.0:
 				var d_bp := bp.global_position.distance_to(_mower.global_position)
 				if d_bp < bp_pull_r and d_bp > 8.0:
@@ -1073,6 +1084,14 @@ const RARITY_WEIGHTS := {
 	"rare": 76.0,
 	"epic": 54.0,
 	"legendary": 36.0,
+}
+
+# Per-skill map spawn weight multipliers (keeps screen-wide vacuum & jackpot skills rare & exciting on the lawn!)
+const SKILL_MAP_WEIGHT_MULT := {
+	"blackhole": 0.18,
+	"flower_rain": 0.55,
+	"giant_storm": 0.55,
+	"golden_fever": 0.60,
 }
 
 const SKILL_CATALOG := {
@@ -1126,7 +1145,7 @@ const SKILL_CATALOG := {
 		"accent": Color(0.64, 0.28, 0.98),
 	},
 	"blackhole": {
-		"id": "blackhole", "title": "全屏吸星", "icon": "blackhole", "is_timed": true, "dur": 14.0, "renew": 10.0,
+		"id": "blackhole", "title": "全屏吸星", "icon": "blackhole", "is_timed": true, "dur": 10.0, "renew": 6.0,
 		"rarity": "epic", "desc": "超大黑洞磁力\n吸光全屏花与加速",
 		"accent": Color(0.64, 0.28, 0.98),
 	},
@@ -1201,9 +1220,17 @@ func _trigger_roguelite_level_up() -> void:
 	_spawn_floating_text("升级 Lv.%d! +300分 +15金!" % _run_level, _mower.global_position + Vector2(0, -48), Color(1.0, 0.94, 0.24), 25, 1.25)
 	_update_hud_frame(true)
 
+func _has_active_map_skill(cid: String) -> bool:
+	for bp in _boost_pickups:
+		if is_instance_valid(bp) and bp.skill_id == cid:
+			return true
+	return false
+
 func _spawn_map_skill_prop(pos: Vector2, cid: String) -> void:
 	if not SKILL_CATALOG.has(cid):
 		return
+	if cid == "blackhole":
+		_last_blackhole_spawn_elapsed = _get_elapsed_run_time()
 	var def: Dictionary = SKILL_CATALOG[cid]
 	var bp := BoostPickup.new()
 	bp.setup_map_skill(
@@ -1230,6 +1257,10 @@ func _pick_weighted_skill_id(exclude_ids: Array[String]) -> String:
 		var rarity := String(def.get("rarity", "common"))
 		if elapsed < 20.0 and rarity == "legendary":
 			continue
+		# Keep screen-wide vacuum ("全屏吸星") genuinely rare on the map & prevent infinite chaining!
+		if cid == "blackhole":
+			if elapsed < 28.0 or _run_blackhole_timer > 0.0 or (elapsed - _last_blackhole_spawn_elapsed) < 24.0 or _has_active_map_skill("blackhole"):
+				continue
 		var is_timed := bool(def.get("is_timed", false))
 		if not is_timed:
 			var cur_lv := int(_run_picks.get(cid, 0))
@@ -1296,7 +1327,9 @@ func _weighted_pop(pool: Array[Dictionary]) -> Dictionary:
 	var total_w := 0.0
 	for c in pool:
 		var r: String = String(c.get("rarity", "common"))
-		total_w += _get_time_gated_rarity_weight(r)
+		var cid: String = String(c.get("id", ""))
+		var mult: float = float(SKILL_MAP_WEIGHT_MULT.get(cid, 1.0))
+		total_w += _get_time_gated_rarity_weight(r) * mult
 	if total_w <= 0.001:
 		return pool.pop_back()
 	var roll := randf() * total_w
@@ -1304,7 +1337,9 @@ func _weighted_pop(pool: Array[Dictionary]) -> Dictionary:
 	for i in range(pool.size()):
 		var c: Dictionary = pool[i]
 		var r: String = String(c.get("rarity", "common"))
-		accum += _get_time_gated_rarity_weight(r)
+		var cid: String = String(c.get("id", ""))
+		var mult: float = float(SKILL_MAP_WEIGHT_MULT.get(cid, 1.0))
+		accum += _get_time_gated_rarity_weight(r) * mult
 		if roll <= accum:
 			pool.remove_at(i)
 			return c
@@ -1586,8 +1621,9 @@ func _spawn_flower_rain_burst(count: int) -> void:
 	var fl_kinds := [SpecialFlower.FlowerKind.SUNFLOWER, SpecialFlower.FlowerKind.MAGENTA_STAR, SpecialFlower.FlowerKind.BLUE_BELL]
 	var center := _mower.global_position
 	var fwd := Vector2.from_angle(_mower.facing_angle)
+	var max_fl := 30 if OS.has_feature("web") else 48
 	for i in range(count):
-		if _flowers.size() >= 48:
+		if _flowers.size() >= max_fl:
 			break
 		var ang := randf() * TAU
 		var rad := randf_range(85.0, 345.0)
@@ -1691,8 +1727,8 @@ func _apply_single_roguelite_upgrade(upgrade_id: String) -> String:
 			_mower.activate_temp_invincible(dur)
 			toast_msg = "无敌战甲 %d秒!" % int(ceil(_mower.temp_shield_timer))
 		"blackhole":
-			var dur: float = float(def.get("renew", 10.0)) if _run_blackhole_timer > 0.0 else float(def.get("dur", 14.0))
-			_run_blackhole_timer = minf(_run_blackhole_timer + dur, 26.0)
+			var dur: float = float(def.get("renew", 6.0)) if _run_blackhole_timer > 0.0 else float(def.get("dur", 10.0))
+			_run_blackhole_timer = minf(_run_blackhole_timer + dur, 14.0)
 			_run_blackhole_max = maxf(dur, _run_blackhole_timer)
 			_mower.spawn_burst(_mower.global_position, 18, Color(0.62, 0.34, 1.0), 195.0)
 			toast_msg = "全屏吸星 %d秒!" % int(ceil(_run_blackhole_timer))
@@ -2369,9 +2405,21 @@ func _on_pig_spawned_mud(pos: Vector2) -> void:
 	_mud_puddles.append(puddle)
 
 func _spawn_floating_text(msg: String, pos: Vector2, col: Color, sz: int = 20, dur: float = 0.95) -> void:
+	# Prune freed entries and cap concurrent FloatingText Labels to protect iOS WebGL Font Atlas & draw calls!
+	for i in range(_floating_texts.size() - 1, -1, -1):
+		if not is_instance_valid(_floating_texts[i]):
+			_floating_texts.remove_at(i)
+	var max_ft := 7 if OS.has_feature("web") else 12
+	while _floating_texts.size() >= max_ft:
+		var old_ft: FloatingText = _floating_texts.pop_front()
+		if is_instance_valid(old_ft):
+			old_ft.queue_free()
+	# Quantize font_size into 3 canonical buckets (20 / 24 / 26) to avoid fragmented Font Atlas VRAM pages on iOS!
+	var bucket_sz := 20 if sz <= 21 else (24 if sz <= 24 else 26)
 	var ft := FloatingText.new()
-	ft.setup(msg, pos, col, sz, dur)
+	ft.setup(msg, pos, col, bucket_sz, dur)
 	_world_objects.add_child(ft)
+	_floating_texts.append(ft)
 
 func _update_hud_frame(refresh_skill_rack: bool = true) -> void:
 	var exp_ratio := clampf(_run_exp / maxf(_run_exp_next, 1.0), 0.0, 1.0)

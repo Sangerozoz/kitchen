@@ -104,6 +104,9 @@ var _moveto_keys_held: Array = []
 
 
 func _ready() -> void:
+	if OS.has_feature("web") or not OS.is_debug_build():
+		set_process(false)
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS  # keep responding even if paused
 	_start_error_log()
 	_start_playtest_recorder()

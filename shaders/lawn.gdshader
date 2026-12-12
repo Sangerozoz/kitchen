@@ -5,6 +5,9 @@ uniform vec2 field_size = vec2(640.0, 640.0);
 uniform vec2 world_origin = vec2(0.0, 0.0);
 uniform float fever_strength : hint_range(0.0, 1.0) = 0.0;
 uniform int yard_theme = 0;
+uniform bool meadow_cards = false;
+uniform bool meadow_web = false;
+uniform sampler2D meadow_web_tile : source_color, filter_linear, repeat_enable;
 
 // 100% 16-bit mediump-safe fast hashes for iOS & Android mobile WebGL2 GPUs
 float hash21(vec2 p) {
@@ -71,22 +74,64 @@ vec3 grass_tuft_layer(vec2 world_px, float cell_px, float seed_off, float t) {
 	return vec3(mask * keep, h, shadow * keep);
 }
 
-// Smooth 4-point twinkling star sparkle (zero blocky square pixels!)
-float star_sparkle(vec2 world_px, float t) {
-	vec2 cell = floor(world_px / 22.0);
-	vec2 gv = fract(world_px / 22.0) - 0.5;
-	vec2 rnd = hash22(cell + 17.3);
-	vec2 lp = gv - (rnd - 0.5) * 0.45;
-	float phase = sin(t * 4.2 + rnd.x * 25.0);
-	float active = smoothstep(0.62, 0.98, phase) * step(0.42, rnd.y);
-	if (active < 0.01) {
-		return 0.0;
+vec2 meadow_strand(vec2 p, vec2 direction, float span, float arc, float width) {
+	vec2 normal = vec2(-direction.y, direction.x);
+	float along = dot(p, direction);
+	float s = clamp(along / span, 0.0, 1.0);
+	float center = -arc * 4.0 * s * (1.0 - s);
+	float tangent = 4.0 * arc / span * (1.0 - 2.0 * s);
+	float distance = abs(dot(p, normal) - center) * inversesqrt(1.0 + tangent * tangent);
+	float radius = width * mix(0.91, 0.24, s * s);
+	float coverage = 1.0 - smoothstep(radius - 0.58, radius + 0.58, distance);
+	coverage *= smoothstep(-0.4, span * 0.24, along) * (1.0 - smoothstep(span * 0.79, span + 0.5, along));
+	return vec2(coverage, s);
+}
+
+// Surrounding roots may contribute strands. Roots stay fixed while their tips turn with the wind.
+vec2 meadow_canopy(vec2 world_px, float t) {
+	const vec2 cell = vec2(12.0, 13.0);
+	vec2 grid = world_px / cell;
+	vec2 first = floor(grid);
+	vec2 local = fract(grid) * cell;
+	vec2 result = vec2(0.0);
+	for (int row = 0; row < 3; row++) {
+		for (int column = -2; column <= 0; column++) {
+			vec2 offset = vec2(float(column), float(row));
+			vec2 id = first + offset;
+			vec2 random = hash22(id + 47.3);
+			vec2 root = vec2(2.0, 2.0) + random * vec2(8.0, 9.0);
+			vec2 p = local - offset * cell - root;
+			if (p.x < -1.4 || p.x > 24.0 || p.y < -25.0 || p.y > 1.2) {
+				continue;
+			}
+			vec2 root_world = id * cell + root;
+			float swell = sin(dot(root_world, vec2(0.023, 0.014)) - t * 2.05);
+			float gust = sin(dot(root_world, vec2(0.013, -0.018)) - t * 1.16);
+			float wind = swell * 0.69 + gust * 0.31;
+			float slope = mix(0.39, 0.84, random.x) - wind * 0.31;
+			float span = mix(13.0, 23.0, random.y);
+			float arch = span * mix(0.16, 0.24, random.x) + wind * 1.1;
+			vec2 main_leaf = meadow_strand(p, normalize(vec2(1.0, -slope)), span, arch, mix(1.05, 1.45, random.x));
+			vec2 side_leaf = meadow_strand(p - vec2(1.4, 0.1), normalize(vec2(1.0, -slope * 0.68)), span * 0.74, arch * 0.68, 0.96);
+			float coverage = max(main_leaf.x, side_leaf.x * 0.78);
+			float side_weight = side_leaf.x * 0.78;
+			float progress = (main_leaf.x * main_leaf.y + side_weight * side_leaf.y) / max(main_leaf.x + side_weight, 0.001);
+			float shade = mix(0.31, 0.88, smoothstep(0.08, 0.70, progress));
+			result.y = mix(result.y, shade, coverage / max(mix(result.x, 1.0, coverage), 0.001));
+			result.x = mix(result.x, 1.0, coverage);
+		}
 	}
-	float d = length(lp);
-	float core = smoothstep(0.14, 0.0, d);
-	float rays = smoothstep(0.055, 0.0, abs(lp.x)) * smoothstep(0.32, 0.0, abs(lp.y))
-			   + smoothstep(0.055, 0.0, abs(lp.y)) * smoothstep(0.32, 0.0, abs(lp.x));
-	return clamp(core + rays * 0.75, 0.0, 1.0) * active;
+	return result;
+}
+
+vec3 meadow_short_grass(vec2 world_px, float sunlight) {
+	float sweep = sin(dot(world_px, vec2(0.10, 0.036)));
+	vec2 grain = world_px / vec2(5.0, 6.0);
+	float seed = hash21(floor(grain));
+	vec2 p = fract(grain) - 0.5 - vec2(seed - 0.5, 0.0) * 0.55;
+	float stubble = (1.0 - smoothstep(0.025, 0.19, length(p * vec2(1.0, 0.64)))) * step(0.57, seed);
+	return vec3(0.61, 0.82, 0.32) + sunlight * vec3(0.36, 0.52, 0.29)
+		+ sweep * vec3(0.012, 0.010, 0.008) - stubble * vec3(0.055, 0.045, 0.023);
 }
 
 void fragment() {
@@ -157,6 +202,7 @@ void fragment() {
 	// Soft broad sunlit meadow dapple (shared across both mowed & tall for natural continuity!)
 	float sun_dapple = value_noise(world_px * 0.0085 + vec2(1.3, 2.7));
 	float sun_boost = (sun_dapple - 0.48) * 0.11;
+	bool meadow = yard_theme == 0;
 
 	vec3 col;
 
@@ -164,12 +210,14 @@ void fragment() {
 		// === FRESHLY MOWED LAWN: Crisp sunlit stadium stripes + micro-cut flecks + 2.5D edge AO ===
 		float diag = (world_px.x * 0.94 + world_px.y * 0.34) / 30.0;
 		float stripe_wave = smoothstep(0.46, 0.54, fract(diag));
-		vec3 mowed_col = mix(mowed_a, mowed_b, stripe_wave);
-		mowed_col += vec3(sun_boost * 0.9, sun_boost, sun_boost * 0.35);
+		vec3 mowed_col = mix(mowed_a, mowed_b, stripe_wave) + sun_boost * vec3(0.9, 1.0, 0.35);
 
 		// Subtle crisp trimmed-blade grain + occasional bright clover speck
 		float fine_n = hash21(floor(mod(world_px, 256.0) * 0.5));
 		mowed_col += (fine_n - 0.5) * 0.032;
+		if (meadow) {
+			mowed_col = meadow_short_grass(world_px, sun_boost);
+		}
 
 		// Soft 2.5D drop shadow cast southward onto mowed turf by adjacent tall grass!
 		float north_r = texture(TEXTURE, clamp(UV - vec2(0.0, px_step.y * 0.72), vec2(0.0), vec2(1.0))).r;
@@ -190,17 +238,34 @@ void fragment() {
 		vec3 base_bed = mix(tall_deep, tall_mid, smoothstep(0.22, 0.78, meadow_var));
 		base_bed += vec3(sun_boost * 0.65, sun_boost * 0.9, sun_boost * 0.25);
 
-		// Crisp cartoon grass tuft layer (single-pass mobile-WebGL2 optimized — ~30% faster GPU!)
-		vec3 tuft1 = grass_tuft_layer(world_px, 24.0, 0.0, t);
+		vec3 tuft1;
+		if (meadow_cards || meadow_web) {
+			base_bed = vec3(0.33, 0.51, 0.21) + sun_boost * 0.20;
+			tuft1 = vec3(0.0);
+		} else if (meadow) {
+			base_bed = vec3(0.32, 0.53, 0.22) + sun_boost * 0.13;
+			tuft1 = vec3(meadow_canopy(world_px, t), 0.0);
+			tall_blade = vec3(0.24, 0.44, 0.19);
+			tall_tip = vec3(0.50, 0.71, 0.32);
+		} else {
+			tuft1 = grass_tuft_layer(world_px, 24.0, 0.0, t);
+		}
 		vec3 tall_col = base_bed * (1.0 - tuft1.z * 0.24);
 		vec3 t1_col = mix(tall_blade, tall_tip, smoothstep(0.18, 0.94, tuft1.y));
 		tall_col = mix(tall_col, t1_col, tuft1.x * 0.90);
+		if (meadow_web) {
+			float breeze = sin(dot(world_px, vec2(0.017, 0.012)) - t * 2.0);
+			vec2 tile_uv = (world_px + vec2(breeze * 1.6, 0.0)) / 256.0;
+			vec4 leaves = texture(meadow_web_tile, tile_uv);
+			tall_col = mix(tall_col, leaves.rgb + sun_boost * 0.16, leaves.a);
+		}
+
 
 		// Cute scattered tiny wild meadow blossoms (only on normal tall grass, mowed cleanly away!)
 		vec2 f_cell = floor(world_px / 44.0);
 		vec2 f_gv = fract(world_px / 44.0) - 0.5;
 		vec2 f_rnd = hash22(f_cell + 93.1);
-		if (f_rnd.x > 0.68) {
+		if (!meadow && f_rnd.x > 0.68) {
 			vec2 f_lp = f_gv - (f_rnd - 0.5) * 0.52;
 			float sway_f = sin(t * 2.5 + world_px.x * 0.018 + f_rnd.y * 6.28) * 0.03;
 			f_lp.x -= sway_f;
@@ -213,40 +278,11 @@ void fragment() {
 			tall_col = mix(tall_col, dot_col, center * 0.95);
 		}
 
-		// === SPECIAL COLORED GRASS (Smooth organic glowing meadow pools + 4-pt star glints!) ===
-		float special = state.g;
-		if (special > 0.08) {
-			float spec_wobble = (edge_noise - 0.5) * 0.20;
-			float spec_mask = smoothstep(0.18 + spec_wobble, 0.42 + spec_wobble, special);
-			float spec_rim = smoothstep(0.12 + spec_wobble, 0.28 + spec_wobble, special) * (1.0 - spec_mask);
-			float is_flower_turf = smoothstep(0.62, 0.88, special);
-
-			float shimmer = 0.5 + 0.5 * sin(t * 3.8 + world_px.x * 0.045 - world_px.y * 0.038);
-			// Keep the swaying grass tuft shading inside special grass so it feels plush, not flat!
-			float tuft_hi = clamp(tuft1.x * (0.45 + tuft1.y * 0.55), 0.0, 1.0);
-
-			vec3 gold_base = mix(vec3(0.95, 0.70, 0.08), vec3(0.28, 0.88, 0.68), shimmer * 0.34);
-			vec3 gold_tip = mix(vec3(1.00, 0.94, 0.44), vec3(0.72, 1.00, 0.82), shimmer * 0.30);
-			vec3 gold_col = mix(gold_base, gold_tip, tuft_hi * 0.75);
-
-			vec3 pink_base = mix(vec3(0.95, 0.30, 0.62), vec3(1.00, 0.68, 0.18), shimmer * 0.48);
-			vec3 pink_tip = mix(vec3(1.00, 0.74, 0.88), vec3(1.00, 0.95, 0.56), shimmer * 0.45);
-			vec3 pink_col = mix(pink_base, pink_tip, tuft_hi * 0.75);
-
-			vec3 sp_col = mix(gold_col, pink_col, is_flower_turf);
-			float glint = star_sparkle(world_px, t);
-			sp_col += vec3(1.0, 0.99, 0.84) * glint * 0.72;
-
-			tall_col = mix(tall_col, sp_col, spec_mask * 0.92);
-			// Soft sunlit aura rim right around the magical patch
-			vec3 rim_col = mix(vec3(1.0, 0.92, 0.36), vec3(1.0, 0.72, 0.88), is_flower_turf);
-			tall_col = mix(tall_col, rim_col, spec_rim * 0.48);
-		}
 
 		// Crisp 2.5D sunlit rim highlight along the bottom lip of tall grass bordering mowed turf!
 		float south_r = texture(TEXTURE, clamp(UV + vec2(0.0, px_step.y * 0.65), vec2(0.0), vec2(1.0))).r;
 		float cut_rim = smoothstep(0.32, 0.70, south_r) * (1.0 - mowed);
-		tall_col += vec3(0.14, 0.19, 0.05) * cut_rim;
+		tall_col += (meadow ? vec3(0.065, 0.089, 0.034) : vec3(0.14, 0.19, 0.05)) * cut_rim;
 
 		// Blend cleanly across the tufted razor-crisp cut boundary
 		if (mowed > 0.01) {
@@ -254,6 +290,9 @@ void fragment() {
 			float stripe_wave = smoothstep(0.46, 0.54, fract(diag));
 			vec3 mowed_col = mix(mowed_a, mowed_b, stripe_wave);
 			mowed_col += vec3(sun_boost * 0.9, sun_boost, sun_boost * 0.35);
+			if (meadow) {
+				mowed_col = meadow_short_grass(world_px, sun_boost);
+			}
 			// Tiny dark stubble seam right along the cut line for ultra-tactile depth
 			float seam = smoothstep(0.0, 0.5, mowed) * (1.0 - smoothstep(0.5, 1.0, mowed));
 			vec3 blended = mix(tall_col, mowed_col, mowed);
@@ -269,6 +308,7 @@ void fragment() {
 		vec3 dirt = mix(vec3(0.46, 0.34, 0.22), vec3(0.36, 0.26, 0.16), dirt_n);
 		col = mix(col, dirt, soil_mask * 0.84);
 	}
+
 
 	// Warm golden sunlight bloom during 2x Flower Fever
 	if (fever_strength > 0.01) {

@@ -23,6 +23,7 @@ var _signin_day7_tag: Label
 var _signin_claim_btn: Button
 var _signin_double_btn: Button
 
+
 var _lb_root: ColorRect
 var _lb_my_rank_lbl: Label
 var _lb_my_score_lbl: Label
@@ -92,11 +93,12 @@ func _build_signin_ui() -> void:
 	_signin_root.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(486.0, 0.0)
+	card.custom_minimum_size = Vector2(512.0, 0.0)
+	card.name = "SigninCard"
 	var csb := StyleBoxFlat.new()
-	csb.bg_color = Color(1.0, 0.98, 0.90)
-	csb.border_color = Color(0.28, 0.64, 0.14)
-	csb.set_border_width_all(6)
+	csb.bg_color = Color("fff8e8")
+	csb.border_color = Color("538240")
+	csb.set_border_width_all(3)
 	csb.set_corner_radius_all(30)
 	csb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
 	csb.shadow_size = 18
@@ -108,26 +110,34 @@ func _build_signin_ui() -> void:
 	center.add_child(card)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
+	vb.add_theme_constant_override("separation", 15)
 	card.add_child(vb)
 
 	# Header Row
 	var hdr := HBoxContainer.new()
 	vb.add_child(hdr)
-	var title := _make_lbl("七日好礼签到", 32, Color(0.32, 0.16, 0.02))
+	var title := _make_lbl("七日好礼签到", 34, Color("23492b"))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(title)
-	var close_b := _make_3d_btn("关闭", Color(0.92, 0.40, 0.32), Color(0.60, 0.16, 0.12), Color.WHITE, 20)
-	close_b.custom_minimum_size = Vector2(88, 46)
+	var close_b := _make_3d_btn("", Color("e7efd9"), Color("b5c8a4"), Color("294b2c"))
+	close_b.name = "SigninClose"
+	close_b.tooltip_text = "关闭签到"
+	close_b.accessibility_name = "关闭签到"
+	close_b.custom_minimum_size = Vector2(56, 56)
+	close_b.draw.connect(func() -> void:
+		var icon_center := close_b.size * 0.5
+		var slash := Vector2(7, 7)
+		var backslash := Vector2(-7, 7)
+		var ink := Color("294b2c")
+		close_b.draw_line(icon_center - slash, icon_center + slash, ink, 3.0, true)
+		close_b.draw_line(icon_center - backslash, icon_center + backslash, ink, 3.0, true)
+	)
 	close_b.pressed.connect(func() -> void:
 		_signin_root.visible = false
 		closed.emit()
 	)
 	hdr.add_child(close_b)
 
-	var sub := _make_lbl("每日登录即领 · 第5天抽奖 · 第7天送传说光效!", 17, Color(0.54, 0.34, 0.12))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(sub)
 
 	# Days 1-6 Grid (3 columns x 2 rows)
 	_signin_grid = GridContainer.new()
@@ -139,9 +149,10 @@ func _build_signin_ui() -> void:
 	# Day 7 Full-Width Grand Prize Showcase Banner
 	_signin_day7_box = PanelContainer.new()
 	var d7_sb := StyleBoxFlat.new()
-	d7_sb.bg_color = Color(0.99, 0.94, 0.78)
-	d7_sb.border_color = Color(0.96, 0.64, 0.06)
-	d7_sb.set_border_width_all(4)
+	d7_sb.bg_color = Color("3a294c")
+	d7_sb.border_color = Color("c99555")
+	d7_sb.set_border_width_all(2)
+	d7_sb.border_width_bottom = 4
 	d7_sb.set_corner_radius_all(20)
 	d7_sb.content_margin_left = 14
 	d7_sb.content_margin_right = 14
@@ -154,12 +165,31 @@ func _build_signin_ui() -> void:
 	d7_h.add_theme_constant_override("separation", 14)
 	_signin_day7_box.add_child(d7_h)
 
+	var prize_stage := Control.new()
+	prize_stage.custom_minimum_size = Vector2(116, 103)
+	prize_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prize_stage.draw.connect(func() -> void:
+		var center_point := prize_stage.size * 0.5
+		prize_stage.draw_circle(center_point, 45, Color("4c365d"), true, -1.0, true)
+		prize_stage.draw_circle(center_point, 36, Color("60476c"), true, -1.0, true)
+		prize_stage.draw_arc(center_point, 42, 0.0, TAU, 48, Color("a78083"), 1.0, true)
+		for offset in [Vector2(-44, -19), Vector2(43, 21), Vector2(39, -30)]:
+			var point: Vector2 = center_point + offset
+			var tips := PackedVector2Array([point + Vector2(0, -7), point + Vector2(3, 0), point + Vector2(0, 7), point + Vector2(-3, 0)])
+			prize_stage.draw_colored_polygon(tips, Color("f6ce86"))
+	)
+	d7_h.add_child(prize_stage)
 	var d7_ic := TextureRect.new()
 	d7_ic.texture = _tex_celestial
-	d7_ic.custom_minimum_size = Vector2(76, 76)
 	d7_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	d7_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	d7_h.add_child(d7_ic)
+	d7_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	prize_stage.add_child(d7_ic)
+	d7_ic.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	d7_ic.offset_left = -39
+	d7_ic.offset_top = -39
+	d7_ic.offset_right = 39
+	d7_ic.offset_bottom = 39
 
 	var d7_v := VBoxContainer.new()
 	d7_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -167,9 +197,10 @@ func _build_signin_ui() -> void:
 	d7_v.add_theme_constant_override("separation", 4)
 	d7_h.add_child(d7_v)
 
-	_signin_day7_tag = _make_lbl("第 7 天 · 主大奖", 18, Color(0.76, 0.34, 0.02))
+	_signin_day7_tag = _make_lbl("第 7 天 · 签到大奖", 19, Color("f6ce86"))
 	d7_v.add_child(_signin_day7_tag)
-	_signin_day7_lbl = _make_lbl("限定「星穹圣光」+ 3000 金币", 21, Color(0.30, 0.14, 0.02))
+	_signin_day7_lbl = _make_lbl("", 22, Color("fff5e1"))
+	_signin_day7_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	d7_v.add_child(_signin_day7_lbl)
 
 	# Action Buttons Row
@@ -193,11 +224,13 @@ func refresh_signin() -> void:
 	if _progress == null or _signin_grid == null:
 		return
 	for ch in _signin_grid.get_children():
+		_signin_grid.remove_child(ch)
 		ch.queue_free()
 
 	var claimed_n := _progress.get_effective_signin_claimed()
 	var can_claim := _progress.can_claim_signin_today()
 	var next_day := _progress.get_next_signin_day()
+
 
 	for i in range(6):
 		var def: Dictionary = ProgressManager.SIGNIN_REWARDS[i]
@@ -208,9 +241,17 @@ func refresh_signin() -> void:
 		var tile := PanelContainer.new()
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var tsb := StyleBoxFlat.new()
-		tsb.bg_color = Color(0.90, 0.98, 0.88) if is_done else (Color(1.0, 0.94, 0.72) if is_today else Color(0.97, 0.94, 0.85))
-		tsb.border_color = Color(0.22, 0.72, 0.30) if is_done else (Color(0.98, 0.54, 0.08) if is_today else Color(0.84, 0.76, 0.58))
+		var featured := day_num == 3 or day_num == 5
+		tsb.bg_color = Color("f6eaf4") if featured else Color("fffcf5")
+		tsb.border_color = Color("d8bfd7") if featured else Color("e6d9bd")
+		if is_done:
+			tsb.bg_color = Color("edf4e5")
+			tsb.border_color = Color("a8c39d")
+		elif is_today:
+			tsb.bg_color = Color("fff0c7")
+			tsb.border_color = Color("d9952f")
 		tsb.set_border_width_all(3 if is_today else 2)
+		tsb.border_width_bottom = 4 if is_today else 3
 		tsb.set_corner_radius_all(16)
 		tsb.content_margin_left = 6
 		tsb.content_margin_right = 6
@@ -236,22 +277,40 @@ func refresh_signin() -> void:
 			ic_tex = _tex_lucky
 		var ic := TextureRect.new()
 		ic.texture = ic_tex
-		ic.custom_minimum_size = Vector2(62, 62)
+		ic.custom_minimum_size = Vector2(56, 56)
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		ic.modulate = Color(1, 1, 1, 0.55) if is_done else Color.WHITE
 		tv.add_child(ic)
 
-		var r_txt := "已领取" if is_done else String(def.get("short", ""))
-		var r_lbl := _make_lbl(r_txt, 17, Color(0.18, 0.58, 0.22) if is_done else Color(0.30, 0.16, 0.04))
+		var r_txt := "%d 金币" % int(def["amount"]) if def["type"] == "coins" else String(def["short"])
+		if is_today and def["type"] == "skin" and _progress.is_skin_unlocked(String(def["cat"]), String(def["skin_id"])):
+			r_txt = "%d 金币" % int(def["fallback_coins"])
+		var r_lbl := _make_lbl(r_txt, 20, Color("3f342a"))
 		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tv.add_child(r_lbl)
+		var status_text := "已领取" if is_done else ("今日可领" if is_today else "未到领取日")
+		var status_color := Color("376a37") if is_done else (Color("8b4a0e") if is_today else Color("685c4e"))
+		var status := _make_lbl(status_text, 19, status_color)
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var status_badge := PanelContainer.new()
+		var badge_style := StyleBoxFlat.new()
+		badge_style.bg_color = Color("d9e9d1") if is_done else (Color("ffe0a2") if is_today else Color("3f342a0c"))
+		badge_style.set_corner_radius_all(9)
+		badge_style.content_margin_left = 7
+		badge_style.content_margin_right = 7
+		status_badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		status_badge.add_theme_stylebox_override("panel", badge_style)
+		status_badge.add_child(status)
+		tv.add_child(status_badge)
 
 	# Day 7 banner styling
 	var d7_done := claimed_n >= 7
 	var d7_today := can_claim and (next_day == 7)
-	_signin_day7_tag.text = "第 7 天 · 已领取!" if d7_done else ("第 7 天 · 今日可领主大奖!" if d7_today else "第 7 天 · 满签主大奖")
+	_signin_day7_tag.text = "第 7 天 · 已领取" if d7_done else ("第 7 天 · 今日可领" if d7_today else "第 7 天 · 签到大奖")
+	var grand_prize: Dictionary = ProgressManager.SIGNIN_REWARDS[6]
+	_signin_day7_lbl.text = _signin_reward_text(grand_prize) if not d7_done else "本轮大奖已领取"
 
 	# Claim & Double Video buttons
 	if can_claim:
@@ -262,11 +321,24 @@ func refresh_signin() -> void:
 		_signin_double_btn.visible = show_dbl
 		_signin_double_btn.disabled = _ad_loading
 		if show_dbl:
-			_style_btn(_signin_double_btn, "加载中..." if _ad_loading else "看视频·双倍领", Color(1.0, 0.68, 0.10), Color(0.72, 0.36, 0.02), Color(0.28, 0.12, 0.02))
+			_style_btn(_signin_double_btn, "加载中..." if _ad_loading else "看视频 · 双倍领", Color("fff0cf"), Color("d5aa67"), Color("704416"))
 	else:
 		_signin_claim_btn.disabled = true
 		_style_btn(_signin_claim_btn, "今日已签到 · 明日再来", Color(0.76, 0.74, 0.68), Color(0.54, 0.52, 0.46), Color(0.42, 0.38, 0.32))
 		_signin_double_btn.visible = false
+
+func _signin_reward_text(reward: Dictionary) -> String:
+	match reward["type"]:
+		"coins":
+			return "%d 金币" % int(reward["amount"])
+		"skin", "grand_prize":
+			var category := String(reward["cat"])
+			var skin_id := String(reward["skin_id"])
+			if _progress.is_skin_unlocked(category, skin_id):
+				return "%d 金币（装扮已拥有）" % int(reward["fallback_coins"])
+			if reward["type"] == "grand_prize":
+				return "%s + %d 金币" % [ProgressManager.BLADE_DEFS[skin_id]["name"], reward["coins"]]
+	return String(reward["title"])
 
 # ==============================================================================
 # LEADERBOARD UI (草坪积分排行榜 — TapTap Cloud SDK + Season Challengers!)

@@ -96,6 +96,18 @@ var _ult_stars: Array[Dictionary] = [] # {pos, trail: PackedVector2Array, col, l
 
 # Smooth world-space rainbow ribbon trail during Turbo Boost!
 var _rainbow_trail: Array[Dictionary] = []
+var _cosmetic_trail: Array[Dictionary] = []
+var _cosmetic_trail_emitting := false
+var _cosmetic_slash_left := 0.0
+var _cosmetic_slash_angle := 0.0
+const BladeSpinFX = preload("res://scripts/blade_spin_fx.gd")
+const TRAIL_PALETTES := {
+	"sakura": [Color("ee5baf"), Color("ff8fc7"), Color("fff3fa"), Color("ffd6eb")],
+	"flame": [Color("e83936"), Color("ff670e"), Color("fff3b0"), Color("ffd628")],
+	"cyber": [Color("946bff"), Color("3194ff"), Color("edffff"), Color("2ee0ff")],
+	"galaxy": [Color("7033be"), Color("dd74ff"), Color("bcabff"), Color("4debff"), Color("5076fa")],
+	"gold_ribbon": [Color("c87612"), Color("ffd124"), Color("fff6bd"), Color("f39821")],
+}
 var _trail_sample_dist: float = 0.0
 var _last_trail_pos: Vector2 = Vector2.ZERO
 var _mower_textures: Dictionary = {}
@@ -118,6 +130,7 @@ func _ready() -> void:
 		var tex: Texture2D = load("res://assets/sprites/mower_%s.png" % m_id)
 		if tex != null:
 			_mower_textures[m_id] = tex
+	_mower_textures["rainbow"] = preload("res://assets/sprites/mower_rainbow_gameplay.png")
 	_tex_orbit_blade = load("res://assets/sprites/icon_blade.png")
 
 	var col := CollisionShape2D.new()
@@ -229,6 +242,9 @@ func reset_state(start_pos: Vector2, bounds: Rect2) -> void:
 	_ult_bolts.clear()
 	_ult_stars.clear()
 	_rainbow_trail.clear()
+	_cosmetic_trail.clear()
+	_cosmetic_trail_emitting = false
+	_cosmetic_slash_left = 0.0
 	_last_trail_pos = start_pos
 	queue_redraw()
 
@@ -419,7 +435,13 @@ func trigger_starfall_vfx(world_origin: Vector2, end_pos: Vector2, col: Color) -
 	})
 
 func spawn_burst(world_pos: Vector2, count: int, col: Color, spd: float = 150.0) -> void:
-	for _i in range(count):
+	var max_p := 64 if OS.has_feature("web") else 120
+	var capped_n := mini(count, 16 if OS.has_feature("web") else count)
+	if _particles.size() + capped_n > max_p:
+		var drop := mini(_particles.size(), _particles.size() + capped_n - max_p)
+		for _d in range(drop):
+			_particles.pop_front()
+	for _i in range(capped_n):
 		var a := randf() * TAU
 		var v := Vector2(cos(a), sin(a)) * randf_range(spd * 0.35, spd)
 		_particles.append({
@@ -450,6 +472,8 @@ func _physics_process(delta: float) -> void:
 	_update_particles(delta)
 	_update_ult_vfx(delta)
 	_update_rainbow_trail(delta)
+	_update_cosmetic_trail(delta)
+	_cosmetic_slash_left = maxf(0.0, _cosmetic_slash_left - delta)
 
 	if not control_enabled:
 		velocity = velocity.lerp(Vector2.ZERO, minf(delta * 8.0, 1.0))
@@ -747,9 +771,71 @@ func _draw_rainbow_trail() -> void:
 			c.a = alpha
 			draw_line(q0, q1, c, draw_w, false)
 
+func _update_cosmetic_trail(delta: float) -> void:
+	if is_boosting:
+		_cosmetic_trail.clear()
+		_cosmetic_trail_emitting = false
+		return
+	for i in range(_cosmetic_trail.size() - 1, -1, -1):
+		_cosmetic_trail[i]["age"] += delta
+		if float(_cosmetic_trail[i]["age"]) >= 0.57:
+			_cosmetic_trail.remove_at(i)
+	if not control_enabled or velocity.length() < 35.0 or mud_slip_timer > 0.0 or not TRAIL_PALETTES.has(trail_skin):
+		_cosmetic_trail_emitting = false
+		return
+	var forward := Vector2.from_angle(facing_angle)
+	var tail := global_position - forward * 23.0
+	if not _cosmetic_trail_emitting or _cosmetic_trail.is_empty() or tail.distance_to(_cosmetic_trail.back()["pos"]) >= 7.0:
+		_cosmetic_trail.append({"pos": tail, "age": 0.0, "side": forward.orthogonal(), "connected": _cosmetic_trail_emitting})
+		_cosmetic_trail_emitting = true
+		if _cosmetic_trail.size() > 26:
+			_cosmetic_trail.pop_front()
+
+func _draw_cosmetic_trail() -> void:
+	var palette: Array = TRAIL_PALETTES.get(trail_skin, [])
+	if palette.is_empty():
+		return
+	for i in range(_cosmetic_trail.size() - 1):
+		var older := _cosmetic_trail[i]
+		var newer := _cosmetic_trail[i + 1]
+		if not newer["connected"]:
+			continue
+		var from := Vector2(older["pos"]) - global_position
+		var to := Vector2(newer["pos"]) - global_position
+		if from.distance_squared_to(to) > 2304.0:
+			continue
+		var old_life := 1.0 - float(older["age"]) / 0.57
+		var new_life := 1.0 - float(newer["age"]) / 0.57
+		var old_side := Vector2(older["side"]) * (30.0 * old_life)
+		var new_side := Vector2(newer["side"]) * (30.0 * new_life)
+		for band in range(palette.size()):
+			var low := float(band) / palette.size() - 0.5
+			var high := float(band + 1) / palette.size() - 0.5
+			var ink: Color = palette[band]
+			var segment_from := from + old_side * (low + high) * 0.5
+			var segment_to := to + new_side * (low + high) * 0.5
+			var width := maxf(1.0, 15.0 * (old_life + new_life) / palette.size())
+			draw_line(segment_from, segment_to, Color(ink, old_life * 0.88), width, true)
+
+func show_cosmetic_cut() -> void:
+	if _cosmetic_slash_left > 0.0 or is_boosting or is_whirlwind_active():
+		return
+	_cosmetic_slash_left = BladeSpinFX.DURATION
+	_cosmetic_slash_angle = facing_angle
+
+func _cosmetic_spin_angle(phase: float) -> float:
+	return BladeSpinFX.spin_angle(_cosmetic_slash_angle, phase)
+
+func _draw_cosmetic_cut(radius: float) -> void:
+	if _cosmetic_slash_left <= 0.0 or is_boosting or is_whirlwind_active():
+		return
+	var phase := 1.0 - _cosmetic_slash_left / BladeSpinFX.DURATION
+	BladeSpinFX.draw_spin(self, blade_skin, radius, _cosmetic_spin_angle(phase), phase)
+
 func _draw() -> void:
 	# Rainbow ribbon trail behind mower (drawn beneath mower & particles)
 	_draw_rainbow_trail()
+	_draw_cosmetic_trail()
 
 	# World-space particles drawn relative to mower position
 	for p in _particles:
@@ -787,23 +873,7 @@ func _draw() -> void:
 		for bi in range(RAINBOW_BANDS.size()):
 			var a0 := t_ms + float(bi) * seg
 			draw_arc(Vector2.ZERO, cut_r * bp, a0, a0 + seg * 0.92, 6, Color(RAINBOW_BANDS[bi].r, RAINBOW_BANDS[bi].g, RAINBOW_BANDS[bi].b, 0.90), 3.8, false)
-	elif not ww_active:
-		if blade_skin == "default":
-			draw_arc(Vector2.ZERO, cut_r, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.24), 2.0, false)
-		elif blade_skin == "celestial":
-			var seg_c := TAU / float(RAINBOW_BANDS.size())
-			for ci in range(RAINBOW_BANDS.size()):
-				var a0 := t_now * 3.4 + float(ci) * seg_c
-				var rc: Color = RAINBOW_BANDS[ci]
-				draw_arc(Vector2.ZERO, cut_r, a0, a0 + seg_c * 0.82, 6, Color(rc.r, rc.g, rc.b, 0.72), 3.4, false)
-		else:
-			var bdef: Dictionary = ProgressManager.BLADE_DEFS.get(blade_skin, {})
-			var bc1: Color = bdef.get("col1", Color(0.24, 0.96, 0.56))
-			var bc2: Color = bdef.get("col2", Color(0.84, 1.0, 0.86))
-			draw_arc(Vector2.ZERO, cut_r, 0.0, TAU, 28, Color(bc1.r, bc1.g, bc1.b, 0.42), 3.0, false)
-			for bi in range(3):
-				var ba := t_now * 5.2 + float(bi) * (TAU / 3.0)
-				draw_arc(Vector2.ZERO, cut_r, ba, ba + 0.95, 8, Color(bc2.r, bc2.g, bc2.b, 0.85), 3.6, false)
+
 
 	# Ground shadow beneath mower
 	draw_circle(Vector2(3.0, 7.0), 26.0, Color(0.04, 0.10, 0.04, 0.34))
@@ -845,6 +915,8 @@ func _draw() -> void:
 		draw_rect(Rect2(-15.0, -16.0, 32.0, 32.0), Color(0.92, 0.22, 0.18))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	_draw_cosmetic_cut(cut_r)
 
 	# Active Hexagonal Energy Shield Bubble (Volt mower or Timed Shield skill!)
 	if is_shield_active():
