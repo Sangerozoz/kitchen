@@ -69,7 +69,7 @@ func _ready() -> void:
 
 func _load_textures() -> void:
 	_tex_coin = load("res://assets/sprites/icon_coin.png")
-	for m_id in ["classic", "volt", "crusher", "cyclone", "rainbow"]:
+	for m_id in ["classic", "volt", "crusher", "cyclone", "rainbow", "frost"]:
 		var show_tex: Texture2D = load("res://assets/sprites/showcase_%s.png" % m_id)
 		_tex_mowers[m_id] = show_tex if show_tex != null else load("res://assets/sprites/mower_%s.png" % m_id)
 
@@ -87,6 +87,7 @@ func _load_textures() -> void:
 		"crusher": t_smash,
 		"cyclone": t_whirl,
 		"rainbow": t_whirl,
+		"frost": t_shield,
 	}
 	_tex_mini_icons = {
 		"blade": t_blade_ic if t_blade_ic != null else t_whirl,
@@ -1185,6 +1186,13 @@ class HeroShowcaseWidget extends Control:
 			var g := 0.50 + 0.30 * sin(t * 7.0)
 			draw_set_transform(Vector2(c.x, target_tire_y - 10.0), 0.0, Vector2(1.0, 0.40))
 			draw_arc(Vector2.ZERO, ring_r * 1.04, 0.0, TAU, 28, Color(1.0, 0.52, 0.14, g), 4.5, false)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		elif _id == "frost":
+			draw_set_transform(Vector2(c.x, target_tire_y - 10.0), 0.0, Vector2(1.0, 0.40))
+			for i in range(6):
+				var a := t * 2.8 + float(i) * (TAU / 6.0)
+				draw_arc(Vector2.ZERO, ring_r * 1.08, a, a + 0.65, 10, Color(0.32, 0.96, 1.0, 0.92), 5.0, true)
+			draw_arc(Vector2.ZERO, ring_r * 0.96, -t * 1.8, -t * 1.8 + TAU, 28, Color(0.86, 0.98, 1.0, 0.65), 2.8, true)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		if _tex != null:

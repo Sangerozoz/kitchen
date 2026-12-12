@@ -19,7 +19,7 @@ const WORLD_THEME_NAMES := [
 const WORLD_UNLOCK_SCORES := [0, 3000, 10000, 25000, 60000]
 const WORLD_COIN_MULTS := [1.0, 1.15, 1.30, 1.50, 1.80]
 
-const MOWER_ORDER := ["classic", "volt", "crusher", "cyclone", "rainbow"]
+const MOWER_ORDER := ["classic", "volt", "crusher", "cyclone", "rainbow", "frost"]
 
 const MOWER_DEFS := {
 	"classic": {
@@ -112,6 +112,24 @@ const MOWER_DEFS := {
 		"speed_mult": 1.15,
 		"coin_mult": 1.40,
 	},
+	"frost": {
+		"name": "极寒冰龙号",
+		"rarity": "神话",
+		"rarity_color": Color(0.28, 0.96, 1.0),
+		"rarity_outline": Color(0.04, 0.24, 0.48),
+		"unlock_stage": 45,
+		"unlock_score": 80000,
+		"price": 48000,
+		"upgrade_mult": 5.0,
+		"color": Color(0.24, 0.88, 1.0),
+		"trim": Color(1.0, 0.88, 0.34),
+		"bonus_desc": "刀盘+22% 移速+18% 金币+55%",
+		"skill_name": "极寒冰刃风暴",
+		"skill_type": "frost_nova",
+		"cut_mult": 1.22,
+		"speed_mult": 1.18,
+		"coin_mult": 1.55,
+	},
 }
 
 const TRAIL_ORDER := ["default", "sakura", "flame", "cyber", "galaxy", "gold_ribbon"]
@@ -165,6 +183,7 @@ var unlocked_mowers: Dictionary = {
 	"crusher": false,
 	"cyclone": false,
 	"rainbow": false,
+	"frost": false,
 }
 
 var mower_levels: Dictionary = {
@@ -173,6 +192,7 @@ var mower_levels: Dictionary = {
 	"crusher": 1,
 	"cyclone": 1,
 	"rainbow": 1,
+	"frost": 1,
 }
 
 func load_data() -> void:
@@ -586,6 +606,10 @@ func get_skill_desc(mower_id: String, lv_override: int = -1) -> String:
 			var stars := 4 + tier * 2
 			var cd := lerpf(5.8, 3.6, u)
 			return "每%.1fs%d道星陨齐射+引力吸花" % [cd, stars]
+		"frost":
+			var shards := 6 + tier * 2
+			var cd := lerpf(5.4, 3.2, u)
+			return "每%.1fs%d道冰刃风暴+冰盾碎石" % [cd, shards]
 	return ""
 
 func _calc_core_values(mower_id: String, lv: int) -> Dictionary:
@@ -622,6 +646,8 @@ func get_mower_power(mower_id: String, lv_override: int = -1) -> int:
 			tier_bonus = 1150.0 + step * 70.0
 		"rainbow":
 			tier_bonus = 2200.0 + step * 115.0
+		"frost":
+			tier_bonus = 3400.0 + step * 155.0
 	return int(round(stat_score + growth + tier_bonus))
 
 func get_mower_power_delta(mower_id: String) -> int:
@@ -703,6 +729,15 @@ func compute_effective_stats(override_mower_id: String = "") -> Dictionary:
 		"rainbow":
 			ult_cd = lerpf(5.8, 3.6, u)
 			start_boost_dur = lerpf(3.5, 6.5, u)
+			bonus_free_reroll = 1 if lv >= 25 else 0
+		"frost":
+			ult_cd = lerpf(5.4, 3.2, u)
+			start_boost_dur = lerpf(4.5, 7.5, u)
+			has_shield = true
+			shield_dur = lerpf(3.5, 5.5, u)
+			shield_cd = 12.0
+			smash_max_rock_rad = 99.0
+			smash_animals = true
 			bonus_free_reroll = 1 if lv >= 25 else 0
 
 	return {

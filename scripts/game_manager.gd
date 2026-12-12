@@ -1610,6 +1610,42 @@ func _tick_vehicle_ultimate(delta: float) -> Dictionary:
 			_sfx.play_star(2)
 			_spawn_floating_text("星陨齐射!", origin + Vector2(0, -36), Color(0.76, 0.54, 1.0), 22, 0.85)
 
+		"frost_nova":
+			# 极寒冰龙号: Glacier frost nova + radial piercing ice-shard corridors + rock shatter & animal knockback!
+			var shards := 6 + _ult_tier * 2
+			var max_len := 215.0 + float(_ult_tier) * 26.0
+			var nova_r := 130.0 + float(_ult_tier) * 24.0
+			var r_center := _lawn.mow_circle(origin, nova_r)
+			cut_n += int(r_center["normal"])
+			cut_s += int(r_center["special"])
+			var shard_ends: Array[Vector2] = []
+			for si in range(shards):
+				var ang := float(si) * (TAU / float(shards)) + _mower.facing_angle
+				var end_p := origin + Vector2(cos(ang), sin(ang)) * max_len
+				shard_ends.append(end_p)
+				for step_i in range(1, 6):
+					var pt := origin.lerp(end_p, float(step_i) / 5.0)
+					var r := _lawn.mow_circle(pt, 34.0)
+					cut_n += int(r["normal"])
+					cut_s += int(r["special"])
+			_mower.trigger_frost_nova_vfx(origin, nova_r, shard_ends)
+			var ice_coin := 36 if _ult_tier >= 3 else 24
+			for obs in _obstacles:
+				if is_instance_valid(obs) and not obs.is_shattered and obs.kind == LawnObstacle.Kind.ROCK:
+					if obs.global_position.distance_to(origin) <= nova_r + obs.radius + 18.0:
+						var pos := obs.global_position
+						obs.shatter()
+						_lawn.clear_obstacle_cells(pos, obs.radius + 4.0)
+						_round_bonus_coins += ice_coin
+						score += 150
+						_spawn_floating_text("冰爆碎石 +%d金!" % ice_coin, pos + Vector2(0, -24), Color(0.45, 0.96, 1.0), 22, 0.95)
+			for a in _animals:
+				if is_instance_valid(a) and not a.is_giant_boss and a.global_position.distance_to(origin) <= nova_r + 45.0:
+					a.knock_flying((a.global_position - origin).normalized())
+			_shake_intensity = maxf(_shake_intensity, 5.5)
+			_sfx.play_star(2)
+			_spawn_floating_text("极寒冰刃风暴!", origin + Vector2(0, -38), Color(0.42, 0.96, 1.0), 24, 0.9)
+
 	return {"normal": cut_n, "special": cut_s}
 
 func _new_special_flower() -> SpecialFlower:

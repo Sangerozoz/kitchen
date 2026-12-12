@@ -126,7 +126,7 @@ func _ready() -> void:
 	collision_mask = 2 # Rocks & Trees
 	z_index = 25
 
-	for m_id in ["classic", "volt", "crusher", "cyclone", "rainbow"]:
+	for m_id in ["classic", "volt", "crusher", "cyclone", "rainbow", "frost"]:
 		var tex: Texture2D = load("res://assets/sprites/mower_%s.png" % m_id)
 		if tex != null:
 			_mower_textures[m_id] = tex
@@ -433,6 +433,23 @@ func trigger_starfall_vfx(world_origin: Vector2, end_pos: Vector2, col: Color) -
 		"start": world_origin, "end": end_pos, "col": col,
 		"life": 0.55, "max_life": 0.55,
 	})
+
+func trigger_frost_nova_vfx(world_origin: Vector2, max_r: float, shard_ends: Array[Vector2]) -> void:
+	_ult_waves.append({
+		"origin": world_origin, "r": 28.0, "max_r": max_r,
+		"life": 0.56, "max_life": 0.56, "col": Color(0.28, 0.94, 1.0), "is_blade": true,
+	})
+	_ult_waves.append({
+		"origin": world_origin, "r": 18.0, "max_r": max_r * 0.78,
+		"life": 0.44, "max_life": 0.44, "col": Color(0.88, 0.98, 1.0), "is_blade": false,
+	})
+	for si in range(shard_ends.size()):
+		var col := Color(0.32, 0.96, 1.0) if si % 2 == 0 else Color(0.86, 0.98, 1.0)
+		_ult_stars.append({
+			"start": world_origin, "end": shard_ends[si], "col": col,
+			"life": 0.52, "max_life": 0.52,
+		})
+	spawn_burst(world_origin, 18, Color(0.42, 0.96, 1.0), 235.0)
 
 func spawn_burst(world_pos: Vector2, count: int, col: Color, spd: float = 150.0) -> void:
 	var max_p := 64 if OS.has_feature("web") else 120
