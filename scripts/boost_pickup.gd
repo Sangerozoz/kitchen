@@ -35,6 +35,8 @@ var _phase: float = 0.0
 var _pop_scale: float = 0.0
 var _redraw_accum: float = 0.0
 var _orb_tex: Texture2D = null
+var _name_panel: PanelContainer = null
+var _is_web: bool = false
 
 func setup(pos: Vector2, dur: float = 18.0) -> void:
 	position = pos
@@ -76,16 +78,46 @@ func setup_skill_drop(pos: Vector2, p_skill_id: String, p_title: String, p_accen
 	_phase = randf() * TAU
 
 func _ready() -> void:
+	_is_web = OS.has_feature("web")
 	z_index = 10 if skill_id != "" else 9
 	_orb_tex = load("res://assets/sprites/pickup_boost.png")
+	if skill_id != "" and skill_title != "":
+		var is_leg := (skill_rarity == "legendary")
+		var pnl := PanelContainer.new()
+		pnl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.10, 0.08, 0.06, 0.84)
+		sb.border_color = Color(skill_accent.r, skill_accent.g, skill_accent.b, 0.95)
+		sb.set_border_width_all(2)
+		sb.set_corner_radius_all(8)
+		sb.content_margin_left = 7
+		sb.content_margin_right = 7
+		sb.content_margin_top = 1
+		sb.content_margin_bottom = 1
+		pnl.add_theme_stylebox_override("panel", sb)
+		var lbl := Label.new()
+		lbl.text = skill_title
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if label_font != null:
+			lbl.add_theme_font_override("font", label_font)
+		lbl.add_theme_font_size_override("font_size", 15)
+		lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.72) if is_leg else Color(1.0, 0.98, 0.90))
+		lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02))
+		lbl.add_theme_constant_override("outline_size", 3)
+		pnl.add_child(lbl)
+		pnl.position = Vector2(-48.0, 28.0)
+		pnl.size = Vector2(96.0, 24.0)
+		add_child(pnl)
+		_name_panel = pnl
 
 func _process(delta: float) -> void:
 	if is_collected:
 		return
+	var prev_pop := _pop_scale
 	_pop_scale = minf(_pop_scale + delta * 4.5, 1.0)
 	if collect_grace > 0.0:
 		collect_grace = maxf(0.0, collect_grace - delta)
-	var moved := false
+	var moved := (_pop_scale != prev_pop)
 	if _launch_vel.length_squared() > 4.0:
 		position += _launch_vel * delta
 		_launch_vel = _launch_vel.lerp(Vector2.ZERO, minf(delta * 4.8, 1.0))
@@ -100,8 +132,13 @@ func _process(delta: float) -> void:
 			queue_free()
 			return
 	_redraw_accum += delta
-	if moved or _redraw_accum >= 0.07:
+	var step := 0.13 if _is_web else 0.07
+	if moved or _redraw_accum >= step:
 		_redraw_accum = 0.0
+		if _name_panel != null:
+			var hop_y := -sin(_arc_t * PI) * 48.0 if _arc_t < 1.0 else 0.0
+			_name_panel.position.y = 28.0 + hop_y
+			_name_panel.visible = _pop_scale > 0.35
 		queue_redraw()
 
 func try_collect(mower_pos: Vector2, mower_radius: float) -> bool:
@@ -192,6 +229,7 @@ func _draw() -> void:
 func _draw_skill_loot(t: float, remain: float, pop: float) -> void:
 	var is_leg := (skill_rarity == "legendary")
 	var is_epic := (skill_rarity == "epic")
+	var aa := not _is_web
 	var hop_y := -sin(_arc_t * PI) * 48.0 if _arc_t < 1.0 else 0.0
 	var bob := Vector2(0.0, hop_y + sin(t * 5.0) * 4.2) * pop
 	var pulse := 1.0 + (0.10 if is_leg else 0.075) * sin(t * (7.5 if is_leg else 6.0))
@@ -202,26 +240,26 @@ func _draw_skill_loot(t: float, remain: float, pop: float) -> void:
 
 	# Outer glowing rarity aura + rotating energy arcs (extra bright for Epic/Legendary!)
 	var halo_r := ((42.0 if is_leg else (38.0 if is_epic else 35.0)) + 4.0 * sin(t * 5.5)) * pop
-	draw_circle(bob, halo_r, Color(skill_accent.r, skill_accent.g, skill_accent.b, 0.30 if is_leg else 0.22), true)
-	draw_circle(bob, halo_r * 0.78, Color(1.0, 0.98, 0.84, 0.24 if is_leg else 0.18), true)
+	draw_circle(bob, halo_r, Color(skill_accent.r, skill_accent.g, skill_accent.b, 0.30 if is_leg else 0.22), true, -1.0, aa)
+	draw_circle(bob, halo_r * 0.78, Color(1.0, 0.98, 0.84, 0.24 if is_leg else 0.18), true, -1.0, aa)
 	var arc_cnt := 6 if is_leg else 4
 	var arc_step := TAU / float(arc_cnt)
 	for i in range(arc_cnt):
 		var a0 := t * (3.2 if is_leg else 2.5) + float(i) * arc_step
-		draw_arc(bob, halo_r, a0, a0 + arc_step * 0.62, 10, Color(skill_accent.r, skill_accent.g, skill_accent.b, 0.94), 4.0 if is_leg else 3.4, true)
+		draw_arc(bob, halo_r, a0, a0 + arc_step * 0.62, 8, Color(skill_accent.r, skill_accent.g, skill_accent.b, 0.94), 4.0 if is_leg else 3.4, aa)
 
 	# Remaining lifetime ring (for timed drops) or solid crisp rim (for map-placed props)
 	if not lifetime_paused:
-		draw_arc(bob, 28.5 * pop, -PI * 0.5, -PI * 0.5 + TAU * remain, 24, Color(1.0, 0.96, 0.72, 0.92), 3.0, true)
+		draw_arc(bob, 28.5 * pop, -PI * 0.5, -PI * 0.5 + TAU * remain, 18, Color(1.0, 0.96, 0.72, 0.92), 3.0, aa)
 	else:
-		draw_arc(bob, 28.5 * pop, 0.0, TAU, 24, Color(1.0, 0.96, 0.76, 0.68), 2.4, true)
+		draw_arc(bob, 28.5 * pop, 0.0, TAU, 18, Color(1.0, 0.96, 0.76, 0.68), 2.4, aa)
 
 	# Glossy circular skill medal
 	var badge_r := (26.5 if is_leg else 24.5) * pop * pulse
-	draw_circle(bob, badge_r + 3.0, Color(0.14, 0.09, 0.04, 0.92), true)
-	draw_circle(bob, badge_r, skill_accent, true)
-	draw_circle(bob + Vector2(0.0, -2.0 * pop), badge_r * 0.84, skill_accent.lightened(0.24), true)
-	draw_circle(bob + Vector2(-badge_r * 0.34, -badge_r * 0.36), badge_r * 0.22, Color(1.0, 1.0, 1.0, 0.65), true)
+	draw_circle(bob, badge_r + 3.0, Color(0.14, 0.09, 0.04, 0.92), true, -1.0, aa)
+	draw_circle(bob, badge_r, skill_accent, true, -1.0, aa)
+	draw_circle(bob + Vector2(0.0, -2.0 * pop), badge_r * 0.84, skill_accent.lightened(0.24), true, -1.0, aa)
+	draw_circle(bob + Vector2(-badge_r * 0.34, -badge_r * 0.36), badge_r * 0.22, Color(1.0, 1.0, 1.0, 0.65), true, -1.0, aa)
 
 	if skill_icon_tex != null:
 		var isz := (38.0 if is_leg else 35.0) * pop * pulse
@@ -233,16 +271,4 @@ func _draw_skill_loot(t: float, remain: float, pop: float) -> void:
 		var ang := t * 3.4 + float(i) * (TAU / float(sp_cnt))
 		var sp := bob + Vector2(cos(ang), sin(ang)) * (36.0 if is_leg else 32.5) * pop
 		var sc := Color(1.0, 0.95, 0.45) if i % 2 == 0 else skill_accent.lightened(0.45)
-		draw_circle(sp, (3.8 if is_leg else 3.2) * pop, sc, true)
-
-	# Crisp floating skill name pill below the orb
-	if label_font != null and skill_title != "" and pop > 0.35:
-		var fsize := 15
-		var tsize := label_font.get_string_size(skill_title, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
-		var ty := bob.y + badge_r + 18.0
-		var tx := -tsize.x * 0.5
-		var pill := Rect2(tx - 8.0, ty - fsize + 1.0, tsize.x + 16.0, fsize + 7.0)
-		draw_rect(pill, Color(0.10, 0.08, 0.06, 0.82), true)
-		draw_rect(pill, Color(skill_accent.r, skill_accent.g, skill_accent.b, 0.95), false, 2.0)
-		draw_string_outline(label_font, Vector2(tx, ty), skill_title, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 3, Color(0.08, 0.05, 0.02))
-		draw_string(label_font, Vector2(tx, ty), skill_title, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1.0, 0.96, 0.72) if is_leg else Color(1.0, 0.98, 0.90))
+		draw_circle(sp, (3.8 if is_leg else 3.2) * pop, sc, true, -1.0, aa)

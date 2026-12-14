@@ -137,7 +137,7 @@ func play_cut(is_special: bool) -> void:
 	if _muted or _ad_paused:
 		return
 	var now := Time.get_ticks_msec() * 0.001
-	var min_interval := 0.055 if is_special else 0.085
+	var min_interval := (0.105 if is_special else 0.14) if OS.has_feature("web") else (0.055 if is_special else 0.085)
 	if now - _last_cut_time < min_interval:
 		return
 	_last_cut_time = now
@@ -182,8 +182,11 @@ func _play(key: String, pitch: float = 1.0, vol_db: float = -8.0) -> void:
 		return
 	var p := _sfx_players[_sfx_cursor]
 	_sfx_cursor = (_sfx_cursor + 1) % _sfx_players.size()
-	p.stop()
-	p.stream = _streams[key]
+	if p.playing:
+		p.stop()
+	var target_stream: AudioStream = _streams[key]
+	if p.stream != target_stream:
+		p.stream = target_stream
 	p.pitch_scale = pitch
 	p.volume_db = vol_db
 	p.play()

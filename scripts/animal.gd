@@ -211,6 +211,7 @@ func _physics_process(delta: float) -> void:
 				var cut_dir := m_vel.normalized() if m_vel.length() > 40.0 else Vector2.from_angle(randf() * TAU)
 				var flank_ang := randf_range(-0.55, 0.55)
 				global_position = mower_ref.global_position + cut_dir.rotated(flank_ang) * 320.0
+				reset_physics_interpolation()
 				to_mower = mower_ref.global_position - global_position
 				dist_to_mower = to_mower.length()
 				_move_dir = to_mower.normalized()
@@ -354,7 +355,9 @@ func _physics_process(delta: float) -> void:
 					_move_dir = (-push_dir).rotated(randf_range(-0.5, 0.5)).normalized()
 
 	_redraw_accum += delta
-	var redraw_step := 0.05 if is_stampede else 0.033
+	if dist_to_mower > 680.0 and not is_giant_boss:
+		return
+	var redraw_step := 0.033 if is_giant_boss else (0.066 if OS.has_feature("web") else (0.05 if is_stampede else 0.033))
 	if _redraw_accum >= redraw_step:
 		_redraw_accum = 0.0
 		queue_redraw()

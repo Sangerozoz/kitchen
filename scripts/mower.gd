@@ -85,6 +85,7 @@ var _blade_angle: float = 0.0
 var _engine_jiggle: float = 0.0
 var _rock_hit_cooldown: float = 0.0
 var _knockback_vel: Vector2 = Vector2.ZERO
+var _prev_phys_pos: Vector2 = Vector2.ZERO
 
 # Lightweight procedural particles (grass clippings, sparks, mud drops, sparkles)
 var _particles: Array[Dictionary] = []
@@ -196,6 +197,8 @@ func is_smash_active() -> bool:
 
 func reset_state(start_pos: Vector2, bounds: Rect2) -> void:
 	position = start_pos
+	_prev_phys_pos = start_pos
+	reset_physics_interpolation()
 	play_bounds = bounds.grow(-24.0)
 	velocity = Vector2.ZERO
 	_knockback_vel = Vector2.ZERO
@@ -247,6 +250,10 @@ func reset_state(start_pos: Vector2, bounds: Rect2) -> void:
 	_cosmetic_slash_left = 0.0
 	_last_trail_pos = start_pos
 	queue_redraw()
+
+func get_visual_position() -> Vector2:
+	var f := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	return _prev_phys_pos.lerp(global_position, f)
 
 func get_active_cut_radius() -> float:
 	var base_r := boost_cut_radius if (is_boosting or is_overdrive_active()) else cut_radius
@@ -578,17 +585,17 @@ func _physics_process(delta: float) -> void:
 		target_max *= 0.78
 
 	# Smooth mower heading FIRST so auto-forward turbo boost always follows player steering cleanly!
-	if steer_input.length() > 0.08:
-		var turn_speed := (6.0 if mud_slip_timer > 0.0 else 13.5) * turn_mult
+	if steer_input.length() > 0.06:
+		var turn_speed := (7.5 if mud_slip_timer > 0.0 else 17.5) * turn_mult
 		facing_angle = lerp_angle(facing_angle, steer_input.angle(), minf(delta * turn_speed, 1.0))
 	elif not is_boosting and velocity.length() > 25.0:
-		facing_angle = lerp_angle(facing_angle, velocity.angle(), minf(delta * 6.0 * turn_mult, 1.0))
+		facing_angle = lerp_angle(facing_angle, velocity.angle(), minf(delta * 7.0 * turn_mult, 1.0))
 
 	# Turbo Boost auto-cruises forward at full speed while player simply steers direction!
 	var drive_vec := Vector2.from_angle(facing_angle) if is_boosting else steer_input
 	var target_vel := drive_vec * target_max
-	# Mud makes mower drift/slide with low grip; crisp stop on release for tight control!
-	var accel_rate := 2.6 if mud_slip_timer > 0.0 else (13.0 if drive_vec.length() > 0.05 else 14.5)
+	# Mud makes mower drift/slide with low grip; ultra-snappy response on dry turf!
+	var accel_rate := 3.2 if mud_slip_timer > 0.0 else (16.5 if drive_vec.length() > 0.05 else 17.5)
 	velocity = velocity.lerp(target_vel, minf(delta * accel_rate, 1.0))
 
 	# Blend knockback impulse
@@ -598,6 +605,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_knockback_vel = Vector2.ZERO
 
+	_prev_phys_pos = global_position
 	move_and_slide()
 
 	if not unbounded_mode:

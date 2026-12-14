@@ -72,6 +72,8 @@ var _title_fade_tween: Tween
 
 var _safe_containers: Array[Control] = []
 var _last_vp_size: Vector2 = Vector2.ZERO
+var _last_pause_vis: bool = false
+var _excl_dirty: bool = true
 var _safe_top: float = 18.0
 var _safe_bottom: float = 24.0
 var _safe_left: float = 0.0
@@ -394,9 +396,15 @@ func _process(_delta: float) -> void:
 		var cur_sz := vp.get_visible_rect().size
 		if cur_sz != _last_vp_size:
 			_apply_safe_area()
-	if _sound_btn != null and joystick != null:
+			_excl_dirty = true
+	var p_vis := _pause_btn != null and _pause_btn.visible
+	if p_vis != _last_pause_vis:
+		_last_pause_vis = p_vis
+		_excl_dirty = true
+	if _excl_dirty and _sound_btn != null and joystick != null:
+		_excl_dirty = false
 		var excl := _sound_btn.get_global_rect()
-		if _pause_btn != null and _pause_btn.visible:
+		if p_vis:
 			excl = excl.merge(_pause_btn.get_global_rect())
 		joystick.excluded_rect = excl.grow(10.0)
 
@@ -1679,7 +1687,7 @@ class BuffPillWidget extends Control:
 
 	func set_progress(txt: String, ratio: float) -> void:
 		var clamped := clampf(ratio, 0.0, 1.0)
-		var step := int(round(clamped * 60.0))
+		var step := int(round(clamped * 24.0))
 		if txt == _text and step == _last_ratio_step:
 			return
 		_text = txt
@@ -2374,8 +2382,10 @@ class RoundBackButton extends Button:
 		if not is_visible_in_tree():
 			return
 		var target := 1.0 if is_pressed() else 0.0
-		_press_anim = lerpf(_press_anim, target, minf(delta * 18.0, 1.0))
-		queue_redraw()
+		var nv := lerpf(_press_anim, target, minf(delta * 18.0, 1.0))
+		if absf(nv - _press_anim) > 0.002:
+			_press_anim = nv
+			queue_redraw()
 
 	func _draw() -> void:
 		var r := minf(size.x, size.y) * 0.44
@@ -2502,13 +2512,21 @@ class GlossyStartButton extends Button:
 		add_theme_color_override("font_hover_color", Color(0, 0, 0, 0))
 		add_theme_color_override("font_pressed_color", Color(0, 0, 0, 0))
 
+	var _redraw_accum: float = 0.0
+
 	func _process(delta: float) -> void:
 		if not is_visible_in_tree():
 			return
+		var prev_a := _appear_t
 		_appear_t = minf(1.0, _appear_t + delta * 3.8)
 		var target := 1.0 if is_pressed() else 0.0
+		var prev_p := _press_anim
 		_press_anim = lerpf(_press_anim, target, minf(delta * 18.0, 1.0))
-		queue_redraw()
+		_redraw_accum += delta
+		var step := 0.05 if OS.has_feature("web") else 0.025
+		if _appear_t != prev_a or absf(_press_anim - prev_p) > 0.002 or _redraw_accum >= step:
+			_redraw_accum = 0.0
+			queue_redraw()
 
 	func _draw() -> void:
 		var w := size.x
@@ -2595,8 +2613,14 @@ class HomeDragCue extends Control:
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	func _process(_delta: float) -> void:
-		if is_visible_in_tree():
+	var _redraw_accum: float = 0.0
+
+	func _process(delta: float) -> void:
+		if not is_visible_in_tree():
+			return
+		_redraw_accum += delta
+		if _redraw_accum >= 0.04:
+			_redraw_accum = 0.0
 			queue_redraw()
 
 	func _draw() -> void:

@@ -7,6 +7,7 @@ uniform float fever_strength : hint_range(0.0, 1.0) = 0.0;
 uniform int yard_theme = 0;
 uniform bool meadow_cards = false;
 uniform bool meadow_web = false;
+uniform bool web_fast = false;
 uniform sampler2D meadow_web_tile : source_color, filter_linear, repeat_enable;
 
 // 100% 16-bit mediump-safe fast hashes for iOS & Android mobile WebGL2 GPUs
@@ -221,16 +222,21 @@ void fragment() {
 
 		// Soft 2.5D drop shadow cast southward onto mowed turf by adjacent tall grass!
 		float north_r = texture(TEXTURE, clamp(UV - vec2(0.0, px_step.y * 0.72), vec2(0.0), vec2(1.0))).r;
-		float north_far = texture(TEXTURE, clamp(UV - vec2(0.0, px_step.y * 1.15), vec2(0.0), vec2(1.0))).r;
-		float edge_shadow = (1.0 - smoothstep(0.32, 0.65, north_r)) * 0.72
-						  + (1.0 - smoothstep(0.32, 0.65, north_far)) * 0.28;
-		// Subtle lateral AO from left/right tall walls
-		float side_r = min(
-			texture(TEXTURE, clamp(UV - vec2(px_step.x * 0.55, 0.0), vec2(0.0), vec2(1.0))).r,
-			texture(TEXTURE, clamp(UV + vec2(px_step.x * 0.55, 0.0), vec2(0.0), vec2(1.0))).r
-		);
-		float side_shadow = (1.0 - smoothstep(0.32, 0.65, side_r)) * 0.35;
-		float total_ao = clamp(edge_shadow + side_shadow, 0.0, 1.0);
+		float total_ao;
+		if (web_fast) {
+			total_ao = 1.0 - smoothstep(0.32, 0.65, north_r);
+		} else {
+			float north_far = texture(TEXTURE, clamp(UV - vec2(0.0, px_step.y * 1.15), vec2(0.0), vec2(1.0))).r;
+			float edge_shadow = (1.0 - smoothstep(0.32, 0.65, north_r)) * 0.72
+							  + (1.0 - smoothstep(0.32, 0.65, north_far)) * 0.28;
+			// Subtle lateral AO from left/right tall walls
+			float side_r = min(
+				texture(TEXTURE, clamp(UV - vec2(px_step.x * 0.55, 0.0), vec2(0.0), vec2(1.0))).r,
+				texture(TEXTURE, clamp(UV + vec2(px_step.x * 0.55, 0.0), vec2(0.0), vec2(1.0))).r
+			);
+			float side_shadow = (1.0 - smoothstep(0.32, 0.65, side_r)) * 0.35;
+			total_ao = clamp(edge_shadow + side_shadow, 0.0, 1.0);
+		}
 		col = mix(mowed_col, mowed_col * vec3(0.68, 0.78, 0.62), total_ao * 0.42);
 	} else {
 		// === LUSH UNMOWED MEADOW: Layered swaying cartoon grass tufts + wild micro-blossoms ===
@@ -258,6 +264,23 @@ void fragment() {
 			vec2 tile_uv = (world_px + vec2(breeze * 1.6, 0.0)) / 256.0;
 			vec4 leaves = texture(meadow_web_tile, tile_uv);
 			tall_col = mix(tall_col, leaves.rgb + sun_boost * 0.16, leaves.a);
+		}
+		// Lightweight built-in 2x Reward Patch golden/pink blossom glow on Web (zero MultiMesh overdraw!)
+		if (web_fast && state.g > 0.25) {
+			float is_pink = step(0.75, state.g);
+			vec3 rew_tint = mix(vec3(1.0, 0.84, 0.22), vec3(1.0, 0.52, 0.76), is_pink);
+			float pulse_g = 0.5 + 0.5 * sin(t * 3.4 + world_px.x * 0.04 + world_px.y * 0.03);
+			tall_col = mix(tall_col, rew_tint * 0.96, 0.24 + 0.10 * pulse_g);
+			vec2 rc = floor(world_px / 18.0);
+			vec2 rg = fract(world_px / 18.0) - 0.5;
+			vec2 rr = hash22(rc + 31.7);
+			if (rr.x > 0.32) {
+				float d = length(rg - (rr - 0.5) * 0.42);
+				float bud = smoothstep(0.24, 0.07, d);
+				float core = smoothstep(0.09, 0.03, d);
+				tall_col = mix(tall_col, rew_tint, bud * 0.92);
+				tall_col = mix(tall_col, vec3(1.0, 0.98, 0.82), core * (0.75 + 0.25 * pulse_g));
+			}
 		}
 
 

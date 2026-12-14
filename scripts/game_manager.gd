@@ -145,8 +145,9 @@ func _build_scene_nodes() -> void:
 
 	_camera = Camera2D.new()
 	_camera.enabled = true
-	_camera.position_smoothing_enabled = true
-	_camera.position_smoothing_speed = 7.5
+	# Camera is driven every render frame in _process() tracking the interpolated mower position (120/144Hz silky!)
+	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_camera.position_smoothing_enabled = false
 	_camera.limit_left = -10000000
 	_camera.limit_top = -10000000
 	_camera.limit_right = 10000000
@@ -876,17 +877,19 @@ func _on_ad_finished(placement: String, rewarded: bool, status: String, _error_m
 # MAIN GAMEPLAY LOOP (STREAMING CHUNKS + ORBITING BLADES + ROGUELITE EXP!)
 # ==============================================================================
 func _process(delta: float) -> void:
-	var target_cam := Vector2.ZERO if state == GameState.TITLE else _mower.global_position
+	var mower_vis_pos: Vector2 = _mower.get_visual_position() if is_instance_valid(_mower) else Vector2.ZERO
+	var target_cam: Vector2 = Vector2.ZERO if state == GameState.TITLE else mower_vis_pos
 	if state == GameState.PLAYING:
-		target_cam += _mower.velocity * 0.18
-	_camera.position = _camera.position.lerp(target_cam, minf(delta * 7.5, 1.0))
+		target_cam += _mower.velocity * 0.14
+	var cam_alpha := 1.0 - exp(-13.5 * delta)
+	_camera.position = _camera.position.lerp(target_cam, cam_alpha)
 
 	var target_zoom := Vector2(1.25, 1.25) if state == GameState.TITLE else (Vector2(0.86, 0.86) if (_stampede_warn_timer > 0.0 or _stampede_rumble_timer > 0.0) else Vector2(0.95, 0.95))
-	_camera.zoom = _camera.zoom.lerp(target_zoom, minf(delta * 5.5, 1.0))
+	_camera.zoom = _camera.zoom.lerp(target_zoom, 1.0 - exp(-7.0 * delta))
 
 	if _shake_intensity > 0.1:
 		_camera.offset = Vector2(randf_range(-_shake_intensity, _shake_intensity), randf_range(-_shake_intensity, _shake_intensity))
-		_shake_intensity = lerpf(_shake_intensity, 0.0, minf(delta * 10.0, 1.0))
+		_shake_intensity = lerpf(_shake_intensity, 0.0, 1.0 - exp(-10.0 * delta))
 	else:
 		_camera.offset = Vector2.ZERO
 

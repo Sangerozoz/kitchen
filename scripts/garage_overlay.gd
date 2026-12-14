@@ -55,6 +55,7 @@ var _skin_tab_blade_btn: Button
 
 var _tex_coin: Texture2D
 var _tex_mowers: Dictionary = {}
+var _showcase_loaded: bool = false
 var _tex_skill_icons: Dictionary = {}
 var _tex_mini_icons: Dictionary = {}
 var _tex_trail_icons: Dictionary = {}
@@ -69,9 +70,6 @@ func _ready() -> void:
 
 func _load_textures() -> void:
 	_tex_coin = load("res://assets/sprites/icon_coin.png")
-	for m_id in ["classic", "volt", "crusher", "cyclone", "rainbow", "frost"]:
-		var show_tex: Texture2D = load("res://assets/sprites/showcase_%s.png" % m_id)
-		_tex_mowers[m_id] = show_tex if show_tex != null else load("res://assets/sprites/mower_%s.png" % m_id)
 
 	var t_blade_ic: Texture2D = load("res://assets/sprites/icon_blade.png")
 	var t_speed_ic: Texture2D = load("res://assets/sprites/icon_speed.png")
@@ -82,7 +80,7 @@ func _load_textures() -> void:
 	var t_whirl: Texture2D = load("res://assets/sprites/skill_whirlwind.png")
 
 	_tex_skill_icons = {
-		"classic": _tex_mowers.get("classic", t_whirl),
+		"classic": t_whirl,
 		"volt": t_shield,
 		"crusher": t_smash,
 		"cyclone": t_whirl,
@@ -102,6 +100,16 @@ func _load_textures() -> void:
 	for bid in ProgressManager.BLADE_ORDER:
 		_tex_blade_icons[bid] = load("res://assets/sprites/skin_blade_%s.png" % bid)
 
+func _ensure_showcase_textures_loaded() -> void:
+	if _showcase_loaded:
+		return
+	_showcase_loaded = true
+	for m_id in ["classic", "volt", "crusher", "cyclone", "rainbow", "frost"]:
+		var show_tex: Texture2D = load("res://assets/sprites/showcase_%s.png" % m_id)
+		_tex_mowers[m_id] = show_tex if show_tex != null else load("res://assets/sprites/mower_%s.png" % m_id)
+	if _tex_mowers.has("classic"):
+		_tex_skill_icons["classic"] = _tex_mowers["classic"]
+
 func set_safe_insets(top: float, bottom: float, left: float, right: float) -> void:
 	_safe_top = top
 	_safe_bottom = bottom
@@ -115,6 +123,7 @@ func set_safe_insets(top: float, bottom: float, left: float, right: float) -> vo
 		_bottom_nav_sb.content_margin_bottom = maxi(6, int(_safe_bottom * 0.55))
 
 func open_with_progress(prog: ProgressManager, open_tab: int = 0) -> void:
+	_ensure_showcase_textures_loaded()
 	_progress = prog
 	if _progress != null:
 		_selected_mower = _progress.equipped_mower

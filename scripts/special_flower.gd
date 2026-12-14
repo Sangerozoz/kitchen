@@ -39,7 +39,8 @@ func _process(delta: float) -> void:
 			queue_free()
 			return
 	_redraw_accum += delta
-	if _redraw_accum >= 0.10:
+	var step := (0.15 if OS.has_feature("web") else 0.10) if _bloom_scale >= 1.0 else 0.05
+	if _redraw_accum >= step:
 		_redraw_accum = 0.0
 		queue_redraw()
 

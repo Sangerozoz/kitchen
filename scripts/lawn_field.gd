@@ -20,6 +20,8 @@ var _shader: Shader
 var _fever_strength: float = 0.0
 var _chunks: Dictionary = {} # Vector2i -> Dictionary (mowed, special, img, tex, rect, mat, dirty)
 var _dirty_chunks: Dictionary = {}
+var _pending_chunks: Array[Vector2i] = []
+var _pending_emit_events: bool = true
 var _active_center: Vector2i = Vector2i(999999, 999999)
 var _tex_upload_accum: float = 0.0
 var _chunk_container: Node2D
@@ -58,7 +60,8 @@ func reset_infinite_world(theme_id: int, focus_pos: Vector2 = Vector2.ZERO, emit
 		_free_chunk_resources(ch_raw as Dictionary)
 	_chunks.clear()
 	_dirty_chunks.clear()
-	update_focus(focus_pos, emit_chunk_events)
+	_pending_chunks.clear()
+	update_focus(focus_pos, emit_chunk_events, true)
 
 func set_fever_strength(val: float) -> void:
 	if absf(val - _fever_strength) < 0.005:
@@ -78,29 +81,48 @@ func world_to_chunk(world_pos: Vector2) -> Vector2i:
 func get_chunk_rect(cc: Vector2i) -> Rect2:
 	return Rect2(Vector2(float(cc.x) * CHUNK_PX, float(cc.y) * CHUNK_PX), Vector2(CHUNK_PX, CHUNK_PX))
 
-## Streams a 3x3 grid (1920x1920px) of seamless chunks around the mower — TRUE zero-boundary infinite world!
-func update_focus(world_pos: Vector2, emit_chunk_events: bool = true) -> void:
+## Streams a 3x3 grid (1920x1920px) of seamless chunks around the mower — time-sliced on Web to avoid frame spikes!
+func update_focus(world_pos: Vector2, emit_chunk_events: bool = true, immediate_all: bool = false) -> void:
 	var center_cc := world_to_chunk(world_pos)
 	if center_cc == _active_center and not _chunks.is_empty():
 		return
 	_active_center = center_cc
+	_pending_emit_events = emit_chunk_events
+	var time_slice := OS.has_feature("web") and not immediate_all
 
-	# Ensure 3x3 active chunks exist & are visible
+	# Ensure center chunk ALWAYS exists immediately; queue outer missing neighbors 1-per-frame on Web!
+	if not _chunks.has(center_cc):
+		_create_chunk(center_cc)
+		if emit_chunk_events:
+			chunk_created.emit(center_cc, get_chunk_rect(center_cc))
+
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var cc := Vector2i(center_cc.x + dx, center_cc.y + dy)
-			var created := false
 			if not _chunks.has(cc):
+				if time_slice:
+					if not (cc in _pending_chunks):
+						_pending_chunks.append(cc)
+					continue
 				_create_chunk(cc)
-				created = true
-			var ch: Dictionary = _chunks[cc]
-			var tr: TextureRect = ch["rect"]
-			if not tr.visible:
-				tr.visible = true
-				var mat: ShaderMaterial = ch["mat"]
-				mat.set_shader_parameter("fever_strength", _fever_strength)
-			if created and emit_chunk_events:
-				chunk_created.emit(cc, get_chunk_rect(cc))
+				var ch_new: Dictionary = _chunks[cc]
+				(ch_new["rect"] as TextureRect).visible = true
+				(ch_new["mat"] as ShaderMaterial).set_shader_parameter("fever_strength", _fever_strength)
+				if emit_chunk_events:
+					chunk_created.emit(cc, get_chunk_rect(cc))
+			else:
+				var ch: Dictionary = _chunks[cc]
+				var tr: TextureRect = ch["rect"]
+				if not tr.visible:
+					tr.visible = true
+					var mat: ShaderMaterial = ch["mat"]
+					mat.set_shader_parameter("fever_strength", _fever_strength)
+
+	# Drop queued chunks that fell outside the active 3x3 window
+	for i in range(_pending_chunks.size() - 1, -1, -1):
+		var pcc: Vector2i = _pending_chunks[i]
+		if maxi(absi(pcc.x - center_cc.x), absi(pcc.y - center_cc.y)) > 1:
+			_pending_chunks.remove_at(i)
 
 	# Keep a 3x3 render window and strictly bound cached chunks (max 5x5 on Web so iOS WKWebView VRAM stays low!).
 	var evict_dist := 2 if OS.has_feature("web") else 3
@@ -134,7 +156,8 @@ func _create_chunk(cc: Vector2i) -> void:
 
 	var origin := Vector2(float(cc.x) * CHUNK_PX, float(cc.y) * CHUNK_PX)
 	var mat := ShaderMaterial.new()
-	var use_web_meadow := yard_theme == 0 and OS.has_feature("web")
+	var is_web := OS.has_feature("web")
+	var use_web_meadow := yard_theme == 0 and is_web
 	var use_meadow_cards := yard_theme == 0 and not use_web_meadow
 	mat.shader = _shader
 	mat.set_shader_parameter("grid_size", Vector2(CHUNK_CELLS, CHUNK_CELLS))
@@ -144,6 +167,7 @@ func _create_chunk(cc: Vector2i) -> void:
 	mat.set_shader_parameter("fever_strength", _fever_strength)
 	mat.set_shader_parameter("meadow_cards", use_meadow_cards)
 	mat.set_shader_parameter("meadow_web", use_web_meadow)
+	mat.set_shader_parameter("web_fast", is_web)
 	if use_web_meadow:
 		mat.set_shader_parameter("meadow_web_tile", WEB_MEADOW_TEXTURE)
 
@@ -172,6 +196,10 @@ func _create_chunk(cc: Vector2i) -> void:
 	}
 
 func _refresh_reward_shrubs(ch: Dictionary) -> void:
+	# On Web (Android Mali / iOS Metal ANGLE), 2x reward patches render directly inside lawn.gdshader
+	# to eliminate Vertex Texture Fetch, atan() fragment math, and 4x MultiMesh transparent overdraw!
+	if OS.has_feature("web"):
+		return
 	var shrub_positions := PackedInt32Array()
 	var special: PackedByteArray = ch["special"]
 	for i in range(special.size()):
@@ -625,8 +653,20 @@ func get_mowed_sq_meters() -> float:
 	return float(mowed_cells) * 0.08
 
 func _process(delta: float) -> void:
+	# Time-slice pending chunk creations (max 1 per frame on Web!) so crossing chunk borders never stutters!
+	if not _pending_chunks.is_empty():
+		var next_cc: Vector2i = _pending_chunks.pop_front()
+		if not _chunks.has(next_cc) and maxi(absi(next_cc.x - _active_center.x), absi(next_cc.y - _active_center.y)) <= 1:
+			_create_chunk(next_cc)
+			var ch_new: Dictionary = _chunks[next_cc]
+			(ch_new["rect"] as TextureRect).visible = true
+			(ch_new["mat"] as ShaderMaterial).set_shader_parameter("fever_strength", _fever_strength)
+			if _pending_emit_events:
+				chunk_created.emit(next_cc, get_chunk_rect(next_cc))
+
 	_tex_upload_accum += delta
-	if _tex_upload_accum < 0.045:
+	var upload_step := 0.06 if OS.has_feature("web") else 0.045
+	if _tex_upload_accum < upload_step:
 		return
 	_tex_upload_accum = 0.0
 	if _dirty_chunks.is_empty():
